@@ -293,6 +293,30 @@ const TAAKTYPE_INSCHRIJVING = "inschrijving_gemeente";
 function lokaleDatumISO(d) { return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,"0")}-${String(d.getDate()).padStart(2,"0")}`; }
 function plusDagenISO(iso, n) { const [y,m,d] = String(iso).slice(0,10).split("-").map(Number); return lokaleDatumISO(new Date(y, m-1, d+n)); }
 function taakNogVerborgen(t) { return t?.type === TAAKTYPE_INSCHRIJVING && t.status !== "gedaan" && t.ingepland_op && t.ingepland_op > lokaleDatumISO(new Date()); }
+// 04-12-2026 (verhuisplan week 51, ingevoerd op 04-12): een verhuizing kan vooruit worden
+// ingevoerd. Dan blijft de medewerker tot de verhuisdatum (of tot de verhuizing is afgerond)
+// op naam in zijn oude kamer staan. Pas daarna gaat de van-kamer naar "Controle".
+function verhuizingInToekomst(datum) { return !!datum && String(datum).slice(0,10) > lokaleDatumISO(new Date()); }
+// Van-kamer van een verhuizing naar "Controle" (naam leeg) — ALLEEN als de kamer nog op naam van
+// deze medewerker staat. Staat er al iemand anders in, of is hij al vrijgegeven/op Controle, dan
+// niets doen. Verse read via patchKamer-patroon, nooit de lokale houses-state.
+async function vanKamerNaarControle(vanWoningId, vanKamer, medewerker, controleOp) {
+  if (!vanWoningId || vanKamer == null || !medewerker) return false;
+  const { data: vers } = await supabase.from("woningen").select("kamers").eq("id", vanWoningId).maybeSingle();
+  const k = (vers?.kamers || []).find(x => String(x.k) === String(vanKamer));
+  if (!k || !k.naam || k.naam.trim().toLowerCase() !== String(medewerker).trim().toLowerCase()) return false;
+  if (k.status === "Controle" || k.status === "Beschikbaar") return false;
+  return patchKamer(vanWoningId, { [k.k]: { status: "Controle", naam: "", controleOp: controleOp || lokaleDatumISO(new Date()) } });
+}
+// Open verhuizing (nog niet afgerond/geannuleerd) met deze kamer als NAAR-kamer? Geeft de melding terug.
+const OPEN_MELDING_STATUSSEN = ["open","geaccepteerd","in_behandeling"];
+async function openVerhuizingNaarKamer(woningId, kamer) {
+  const { data, error } = await supabase.from("meldingen").select("id")
+    .eq("type","verhuizing").eq("woning_id", woningId).eq("kamer", String(kamer))
+    .in("status", OPEN_MELDING_STATUSSEN).limit(1);
+  if (error) return null;
+  return (data && data[0]) || null;
+}
 function dagVanDeWeek() { return ["zo","ma","di","wo","do","vr","za"][new Date().getDay()]; }
 
 // ─── MAIN APP ─────────────────────────────────────────────────────────────────
@@ -572,8 +596,13 @@ function App() {
           .eq("woning_id", h.id).eq("kamer", k.k).eq("titel", taakTitel)
           .or(`status.eq.open,created_at.gte.${datum}`)
           .limit(1)
-          .then(({ data: bestaand, error: chkErr }) => {
+          .then(async ({ data: bestaand, error: chkErr }) => {
             if (chkErr || (bestaand && bestaand.length > 0)) return;
+            // 04-12-2026: Gereserveerd door een open verhuizing → geen "Controleer aankomst".
+            // De verhuistaken ("Verhuizing voltooid — sleutel uitreiken") dekken de aankomst al;
+            // anders liepen er twee taken voor hetzelfde moment. Is de verhuizing afgerond of
+            // geannuleerd en staat de kamer nog op Gereserveerd, dan komt de taak alsnog (vangnet).
+            if (k.status === "Gereserveerd" && await openVerhuizingNaarKamer(h.id, k.k)) return;
             supabase.from("taken").insert([{
               titel: taakTitel,
               omschrijving: dc.taakTekst(k, h),
@@ -584,6 +613,39 @@ function App() {
       });
     });
   }, [houses, loading, loadTaken]);
+
+  // 04-12-2026: verhuisdatum bereikt. Een vooruit ingevoerde verhuizing laat de van-kamer op naam
+  // van de medewerker staan; zodra de verhuisdatum er is en de verhuizing nog loopt, gaat die
+  // kamer alsnog naar "Controle" (= wat addMelding bij een verhuizing van vandaag direct doet).
+  // vanKamerNaarControle doet alleen iets als de kamer nog op naam van deze medewerker staat.
+  const verhuisCheckGedaan = useRef(new Set());
+  const verhuisCheckLaatst = useRef(0);
+  useEffect(() => {
+    if (loading) return;
+    if (Date.now() - verhuisCheckLaatst.current < 5 * 60 * 1000) return; // niet bij elke houses-wijziging
+    verhuisCheckLaatst.current = Date.now();
+    (async () => {
+      const { data, error } = await supabase.from("meldingen")
+        .select("id, medewerker, datum, van_woning_id, van_kamer")
+        .eq("type", "verhuizing").in("status", OPEN_MELDING_STATUSSEN)
+        .lte("datum", lokaleDatumISO(new Date()));
+      if (error || !data) return;
+      let gewijzigd = 0;
+      for (const v of data) {
+        if (!v.van_woning_id || v.van_kamer == null || verhuisCheckGedaan.current.has(v.id)) continue;
+        verhuisCheckGedaan.current.add(v.id);
+        if (await vanKamerNaarControle(v.van_woning_id, v.van_kamer, v.medewerker, v.datum)) {
+          gewijzigd++;
+          await supabase.from("activiteiten").insert([{
+            type: "kamer_status", gedaan_door: "Systeem (verhuisdatum)",
+            omschrijving: `📦 Verhuisdatum ${v.datum} bereikt: oude kamer K${v.van_kamer} van ${v.medewerker} op Controle gezet (verhuizing #${v.id})`,
+            extra: { melding_id: v.id },
+          }]);
+        }
+      }
+      if (gewijzigd > 0) { loadHouses(); loadActiviteiten(); }
+    })();
+  }, [houses, loading, loadHouses, loadActiviteiten]);
 
   // Opruimen: statuscontrole-taken die niet meer kloppen met de kamer automatisch sluiten.
   // Aanleiding 13-10-2026 (Katarzyna Bulinska): reservering geannuleerd en kamer op Beschikbaar
@@ -606,6 +668,9 @@ function App() {
         const { data: ws, error } = await supabase.from("woningen").select("id, adres, kamers").in("id", woningIds);
         if (error || !ws) return;
         const vandaag = todayISO();
+        // 04-12-2026: open verhuizingen naar deze woningen — "Controleer aankomst" is dan dubbel.
+        const { data: openVerh } = await supabase.from("meldingen").select("id, woning_id, kamer")
+          .eq("type", "verhuizing").in("status", OPEN_MELDING_STATUSSEN).in("woning_id", woningIds);
         let gesloten = 0;
         for (const t of open) {
           const w = ws.find(x => x.id === t.woning_id);
@@ -614,8 +679,11 @@ function App() {
           const dc = kamer ? STATUS_DATUM[kamer.status] : null;
           const datum = dc ? kamer[dc.veld] : null;
           const nogGeldig = dc && !dc.geenTaak && datum && datum <= vandaag && dc.taakTitel(kamer) === t.titel;
-          if (nogGeldig) continue;
-          const reden = !kamer ? "kamer bestaat niet meer"
+          const viaVerhuizing = nogGeldig && kamer.status === "Gereserveerd"
+            && (openVerh || []).find(v => v.woning_id === t.woning_id && String(v.kamer) === String(t.kamer));
+          if (nogGeldig && !viaVerhuizing) continue;
+          const reden = viaVerhuizing ? `loopt via open verhuizing #${viaVerhuizing.id} (taak "Verhuizing voltooid")`
+            : !kamer ? "kamer bestaat niet meer"
             : (!dc || dc.geenTaak) ? `kamer staat nu op "${kamer.status}"`
             : dc.taakTitel(kamer) !== t.titel ? `kamer staat nu op naam van ${kamer.naam || "niemand"} (${kamer.status})`
             : `datum verzet naar ${datum || "(leeg)"}`;
@@ -991,6 +1059,9 @@ function App() {
     // ÉÉN write verwerken. Alleen bij een verhuizing naar een ANDER pand blijven het twee aparte
     // (onafhankelijke) records/writes.
     const zelfdeWoningVerhuizing = m.type==="verhuizing" && m.vanHuisId && m.vanHuisId===m.huisId;
+    // 04-12-2026: verhuizing in de toekomst → van-kamer NIET nu al op Controle (medewerker woont er
+    // nog). Dat gebeurt op de verhuisdatum (zie effect "verhuisdatum bereikt") of bij afronden.
+    const verhuizingVooruit = m.type==="verhuizing" && verhuizingInToekomst(m.datum);
     // BUGFIX (29-09-2026, Dawid Pawlowski, Am Busch 43-1): hier werd de VOLLEDIGE kamers-array
     // uit de lokale `houses`-snapshot teruggeschreven. Twee aankomsten in hetzelfde pand kort na
     // elkaar (Pawlowski K1.2 en Dobies K2, 20 sec. uit elkaar) → de 2e write overschreef de 1e met
@@ -1006,11 +1077,11 @@ function App() {
       else if (m.type==="verhuizing")          naarPatch = {naam:m.medewerker,status:"Gereserveerd",aankomstDatum:m.datum||""}; // Naar-kamer reserveren tot verhuizing is afgerond
       const patch = {};
       if (naarPatch) patch[m.kamer] = naarPatch;
-      if (zelfdeWoningVerhuizing && m.vanKamer) patch[m.vanKamer] = {status:"Controle",naam:"",controleOp:m.datum||""};
+      if (zelfdeWoningVerhuizing && m.vanKamer && !verhuizingVooruit) patch[m.vanKamer] = {status:"Controle",naam:"",controleOp:m.datum||""};
       await patchKamer(m.huisId, patch);
     }
     // Bij verhuizing naar een ANDER pand: van-kamer apart bijwerken (ander record).
-    if (m.type==="verhuizing" && m.vanHuisId && m.vanKamer && !zelfdeWoningVerhuizing) {
+    if (m.type==="verhuizing" && m.vanHuisId && m.vanKamer && !zelfdeWoningVerhuizing && !verhuizingVooruit) {
       await patchKamer(m.vanHuisId, { [m.vanKamer]: {status:"Controle",naam:"",controleOp:m.datum||""} });
     }
 
@@ -1050,7 +1121,10 @@ function App() {
         .order("id",{ascending:false}).limit(1).maybeSingle();
       if (oudPlan?.sleutels) inleverSleutels = oudPlan.sleutels;
       const sleutelAantal = m.sleutelAantal || 1;
-      const context = `${m.medewerker} | Van: ${vanHuis?.adres||"?"} K${m.vanKamer} → Naar: ${naarHuisVerh?.adres||"?"} K${m.kamer}`;
+      const context = `${m.medewerker} | Van: ${vanHuis?.adres||"?"} K${m.vanKamer} → Naar: ${naarHuisVerh?.adres||"?"} K${m.kamer}${verhuizingVooruit ? ` | Verhuisdatum: ${m.datum}` : ""}`;
+      // 04-12-2026: vooruit ingevoerd → taken plannen op de verhuisdatum (zelfde patroon als
+      // vertrek_aankondiging), zodat ze niet dagen te vroeg als "nu doen" bovenaan staan.
+      const planVeld = verhuizingVooruit ? { ingepland_op: m.datum } : {};
 
       await supabase.from("taken").insert([
         // Taak 1: Huismeester — fysieke controle kamer + sleutels
@@ -1063,8 +1137,9 @@ function App() {
           voor_rol: "huismeester",
           status: "open",
           aangemaakt_door: gebruiker.naam,
-          huismeester_opmerking: `Verwacht: ${inleverSleutels} sleutel${inleverSleutels>1?"s":""}. Kamer schoon afvinken voor afronding.`,
+          huismeester_opmerking: `Verwacht: ${inleverSleutels} sleutel${inleverSleutels>1?"s":""}. Kamer schoon afvinken voor afronding.${verhuizingVooruit ? ` Pas uitvoeren op/na de verhuisdatum (${m.datum}) — de medewerker woont tot dan nog in deze kamer.` : ""}`,
           melding_id: meldingId,
+          ...planVeld,
         },
         // Taak 2: Backoffice — administratieve verwerking
         {
@@ -1077,6 +1152,7 @@ function App() {
           status: "open",
           aangemaakt_door: gebruiker.naam,
           melding_id: meldingId,
+          ...planVeld,
         },
         // Taak 3: Collega — sleutel uitreiken bij nieuwe kamer (was huismeester, sinds 29-09-2026 collega)
         {
@@ -1088,8 +1164,9 @@ function App() {
           voor_rol: "collega",
           status: "open",
           aangemaakt_door: gebruiker.naam,
-          huismeester_opmerking: `Sleutels uitreiken bij nieuwe kamer. Noteer hoeveel sleutels (1 of 2).`,
+          huismeester_opmerking: `Sleutels uitreiken bij nieuwe kamer. Noteer hoeveel sleutels (1 of 2).${verhuizingVooruit ? ` Verhuisdatum: ${m.datum}.` : ""}`,
           melding_id: meldingId,
+          ...planVeld,
         },
       ]);
     }
@@ -1200,6 +1277,18 @@ function App() {
         );
         if (!doorgaan) return;
       }
+    }
+
+    // 04-12-2026: verhuizing afronden vóór de verhuisdatum zet de kamers NU om (nieuwe kamer Lopend,
+    // oude kamer Controle). Bij een vooruit ingevoerde verhuizing (verhuisplan) is dat meestal te vroeg.
+    if ((newStatus==="verwerkt"||newStatus==="afgehandeld") && m?.type==="verhuizing" && verhuizingInToekomst(m.datum)) {
+      const doorgaan = window.confirm(
+        `⚠️ De verhuizing van ${m.medewerker} staat pas op ${m.datum}.\n\n` +
+        `Afronden zet de kamers NU om: nieuwe kamer K${m.kamer} op "Lopend", oude kamer K${m.van_kamer||"?"} op "Controle".\n\n` +
+        `Alleen de administratie al gedaan? Vink dan alleen de taak "Verhuizing verwerken in administratie" af en laat de melding open.\n\n` +
+        `OK = medewerker is echt al verhuisd, nu afronden\nAnnuleren = niet afronden`
+      );
+      if (!doorgaan) return;
     }
 
     if (newStatus==="verwerkt"||newStatus==="afgehandeld") {
@@ -1496,7 +1585,7 @@ function App() {
   // werkdag, Weekplanning) omdat die schermen allemaal dezelfde data tonen.
   async function cascadeMeldingAfhandelen(meldingId) {
     if (!meldingId) return;
-    const { data: melding } = await supabase.from("meldingen").select("id,status,type,medewerker,woning_id,kamer,datum,created_at").eq("id", meldingId).maybeSingle();
+    const { data: melding } = await supabase.from("meldingen").select("id,status,type,medewerker,woning_id,kamer,datum,created_at,van_woning_id,van_kamer").eq("id", meldingId).maybeSingle();
     // 04-11-2026: ook "geaccepteerd" (ingepland) en "in_behandeling". Voorheen alleen "open",
     // waardoor vertrekmelding #557 (Pavel Craciun) na een inplanactie eeuwig bleef hangen terwijl
     // de kamercontrole al gedaan was — en backoffice ziet huismeester-meldingen niet om ze te sluiten.
@@ -1521,6 +1610,13 @@ function App() {
         if (k && k.status==="Gereserveerd" && k.naam===melding.medewerker && !aankomstNogInToekomst(k, melding)) {
           await patchKamer(melding.woning_id, { [melding.kamer]: { status:"Lopend", aankomstDatum:"" } });
           await loadHouses();
+        }
+        // 04-12-2026: vooruit ingevoerde verhuizing — van-kamer stond nog op naam. Zodra de medewerker
+        // in de nieuwe kamer woont (datum bereikt, of nieuwe kamer al Lopend via "Verhuizing voltooid"),
+        // oude kamer op Controle. Doet niets als die al vrij/Controle is of iemand anders erin zit.
+        if (melding.type==="verhuizing" && melding.van_woning_id && melding.van_kamer
+            && (!aankomstNogInToekomst(k, melding) || (k && k.status==="Lopend" && k.naam===melding.medewerker))) {
+          if (await vanKamerNaarControle(melding.van_woning_id, melding.van_kamer, melding.medewerker)) await loadHouses();
         }
         if (melding.type==="verhuizing" && !(await heeftVertrekNa(melding.medewerker, melding.created_at))) {
           await borgplanMeeverhuizen(melding.medewerker, melding.woning_id, melding.kamer);
@@ -5939,8 +6035,11 @@ function TakenView({ taken, houses, gebruiker, onAdd, onUpdate, showToast, inlin
                             // ingeleverd" afvinkt, kamer direct op Beschikbaar zetten. Voorheen gebeurde dit
                             // pas als iemand de onderliggende melding ook nog apart op "Verwerkt" zette —
                             // een stap die makkelijk vergeten werd, waardoor de kamer op "Controle" bleef hangen.
+                            // 04-12-2026: bij een vooruit ingevoerde verhuizing staat de medewerker zelf nog op naam
+                            // in de oude kamer (niet op Controle). Naam meegeven, anders zag de guard dat als
+                            // "bezet door een ander" en bleef de kamer bezet.
                             if (isVerhuizingControle && t.woning_id && t.kamer) {
-                              const kamerResultaat = await veiligKamerVrijmaken(t.woning_id, t.kamer, t.titel);
+                              const kamerResultaat = await veiligKamerVrijmaken(t.woning_id, t.kamer, t.titel, medewerkerNaam);
                               if (!kamerResultaat.ok && kamerResultaat.huidigeNaam) {
                                 showToast(txv("⚠ Kamer {0} niet leeggemaakt — {1} zit er al in. Backoffice is gewaarschuwd, controleer handmatig.", t.kamer, kamerResultaat.huidigeNaam), "err");
                               }
@@ -5964,6 +6063,12 @@ function TakenView({ taken, houses, gebruiker, onAdd, onUpdate, showToast, inlin
                                 // 19-11-2026: "Lopend" i.p.v. oude status "Bezet" (telt niet als bewoond) + aankomstDatum leeg,
                                 // anders bleef de kamer als niet-bewoond/Gereserveerd hangen (Calin Ababei).
                                 await patchKamer(t.woning_id, { [t.kamer]: { status: "Lopend", aankomstDatum: "", ...(medewerkerNaam ? { naam: medewerkerNaam } : {}) } });
+                                // 04-12-2026: woont nu in de nieuwe kamer → oude kamer van naam af (Controle), als die
+                                // bij een vooruit ingevoerde verhuizing nog op zijn naam stond. Anders telde hij dubbel.
+                                if (t.melding_id && medewerkerNaam) {
+                                  const { data: vm } = await supabase.from("meldingen").select("van_woning_id, van_kamer").eq("id", t.melding_id).maybeSingle();
+                                  if (vm?.van_woning_id && vm.van_kamer) await vanKamerNaarControle(vm.van_woning_id, vm.van_kamer, medewerkerNaam);
+                                }
                               }
                             }
 
