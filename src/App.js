@@ -68,11 +68,35 @@ export const sorteerKamers = kamers => [...(kamers || [])].sort((a, b) => vergel
 // wijzigingenPerKamer: { [kamerNr]: {...velden om te overschrijven} }
 // Voorbeeld: patchKamer(20, { "3": {naam:"Jan", status:"Bezet"} })
 // Meerdere kamers tegelijk (zelfde pand): patchKamer(20, { "3": {...}, "5.2": {...} })
+// BUGFIX (04-12-2026, Badaluta/Guler, Am Busch 41 K1): bij een nieuwe bewoner (aankomst,
+// reservering, verhuizing) of bij vrijmaken bleven opmerking, bedrijf en datums van de VORIGE
+// bewoner op de kamer staan. Gevolg: "Uit dienst per 19-11-2026…" van Raul Guler stond bij
+// Constantin Badaluta. Nu worden de bewoner-gebonden velden gewist zodra de kamer leeg wordt of
+// op naam van iemand anders komt. Uitzondering: Gereserveerd → Lopend (aankomst van de
+// gereserveerde persoon, ook bij kleine spellingsverschillen) houdt de velden.
+// Bij een LEGE kamer blijft de opmerking staan: daar staan soms afspraken voor de volgende
+// bewoner ("VASTGEHOUDEN voor verhuizing…"). Die gaat pas weg als er een nieuwe naam op komt.
+const LEGE_DATUM_VELDEN = { bedrijf:"", huurtype:"", vestiging:"", nationaliteit:"",
+  vakantieTot:"", ziekTot:"", moetWegVoor:"", controleOp:"", aankomstDatum:"" };
+const LEGE_BEWONER_VELDEN = { ...LEGE_DATUM_VELDEN, opmerking:"" };
+const normNaam = s => String(s || "").trim().toLowerCase().replace(/\s+/g, " ");
+function wisBewonerVelden(oud, wijziging) {
+  if (!("naam" in wijziging)) return null;                        // naam blijft: zelfde bewoner
+  if (!normNaam(wijziging.naam)) return LEGE_DATUM_VELDEN;        // kamer wordt leeg
+  if (normNaam(wijziging.naam) === normNaam(oud.naam)) return null;
+  if (oud.status === "Gereserveerd" && wijziging.status === "Lopend") return null;
+  return LEGE_BEWONER_VELDEN;                                     // andere bewoner
+}
+
 async function patchKamer(woningId, wijzigingenPerKamer) {
   if (!woningId || !wijzigingenPerKamer || Object.keys(wijzigingenPerKamer).length === 0) return false;
   const { data: vers, error: readErr } = await supabase.from("woningen").select("kamers").eq("id", woningId).single();
   if (readErr || !vers) { console.error("patchKamer: kon woning niet vers lezen", woningId, readErr); return false; }
-  const nk = (vers.kamers || []).map(k => wijzigingenPerKamer[k.k] ? { ...k, ...wijzigingenPerKamer[k.k] } : k);
+  const nk = (vers.kamers || []).map(k => {
+    const w = wijzigingenPerKamer[k.k];
+    if (!w) return k;
+    return { ...k, ...(wisBewonerVelden(k, w) || {}), ...w };
+  });
   const { error } = await supabase.from("woningen").update({ kamers: nk }).eq("id", woningId);
   if (error) { console.error("patchKamer: write mislukt", woningId, error); return false; }
   return true;
@@ -4226,7 +4250,7 @@ function ReserveringAnnuleren({ houses, meldingen, gebruiker, onUpdateWoning, on
     setBezig(huis.id + "-" + kamer.k);
     // 1. Zet kamerstatus terug naar Beschikbaar
     const nieuweKamers = huis.kamers.map(k =>
-      k.k === kamer.k ? { ...k, status: "Beschikbaar", naam: "", bedrijf: "" } : k
+      k.k === kamer.k ? { ...k, ...LEGE_DATUM_VELDEN, status: "Beschikbaar", naam: "" } : k
     );
     // BUGFIX: geef de oude woning-snapshot mee, zodat deze wijziging — net als elke andere
     // kamer-bewerking — zichtbaar gelogd wordt in het activiteiten-overzicht. Voorheen gebeurde
