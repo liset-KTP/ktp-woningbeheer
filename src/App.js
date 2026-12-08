@@ -1777,7 +1777,7 @@ function App() {
 
   const openMeldingen = meldingen.filter(m=>m.status==="open" && (gebruiker?.rol!=="backoffice" || m.voor_rol==="backoffice") && (gebruiker?.rol!=="huismeester" || (m.type!=="reservering" && m.type!=="aankomst" && m.type!=="vertrek_aankondiging")));
   const rol = gebruiker?.rol;
-  const openTaken = taken.filter(t=>t.status==="open" && (rol==="backoffice" ? t.voor_rol==="backoffice" : t.voor_rol==="iedereen" || t.voor_rol===rol || !t.voor_rol));
+  const openTaken = taken.filter(t=>t.status==="open" && (rol==="backoffice" ? t.voor_rol==="backoffice" : t.voor_rol==="iedereen" || t.voor_rol===rol || !t.voor_rol || (rol==="collega" && t.voor_rol==="huismeester" && isKamerControleTaak(t))));
   const mijnMeldingen = meldingen.filter(m=>m.ingediend_door===gebruiker?.naam);
   // BUGFIX 14-10-2026: badge op "Taken & Meldingen" telde voor collega's ALLE ooit ingediende
   // meldingen (ook afgehandeld/verwerkt/geannuleerd) — bij Hans 62 terwijl er 11 openstonden.
@@ -2982,6 +2982,13 @@ function SK({label,val,color}) {
 // ─── DAGPLANNING HUISMEESTER ──────────────────────────────────────────────────
 
 // ─── HELPER: is dit een vertrek/kamer-controle taak? ─────────────────────────
+// 08-12-2026: kamercontrole na vertrek/verhuizing mag ook door een collega (bijv. Mihaela in
+// Winterswijk), zodat de huismeester er niet speciaal heen hoeft te rijden. Zelfde checklist,
+// dezelfde kamer-/borgafhandeling; alleen de zichtbaarheid en de knoppen zijn verruimd.
+function isKamerControleTaak(t) {
+  return (t?.titel || "").startsWith("Kamer controleren na ");
+}
+
 function isVertrekTaak(titel) {
   const t = (titel || "").toLowerCase();
   if (isVertrekBevestigTaak(titel)) return false; // aankondigingstaak is géén kamercontrole
@@ -4593,7 +4600,7 @@ function TakenMeldingenView({ taken, meldingen, houses, gebruiker, onAddTaak, on
   const relevanteTaken = taken.filter(t => {
     if (isBackoffice) return t.voor_rol === "backoffice";
     if (isHuismeester) return t.voor_rol === "huismeester" || t.voor_rol === "iedereen" || !t.voor_rol;
-    if (isCollega) return t.voor_rol === "iedereen" || t.voor_rol === "collega" || !t.voor_rol;
+    if (isCollega) return t.voor_rol === "iedereen" || t.voor_rol === "collega" || !t.voor_rol || (t.voor_rol === "huismeester" && isKamerControleTaak(t));
     return false;
   }).filter(t => filter === "open" ? (t.status === "open" || t.status === "geaccepteerd") : filter === "gedaan" ? t.status === "gedaan" : true);
 
@@ -4603,7 +4610,7 @@ function TakenMeldingenView({ taken, meldingen, houses, gebruiker, onAddTaak, on
   // Resultaat: twee verschillende cijfers voor "hetzelfde" op één scherm (bijv. 179 in
   // de tab-badge vs 216 hier). Nu consistent gesplitst in twee eigen tellers.
   const magZienMelding = (m) => { if(isBackoffice) return m.voor_rol==="backoffice"; if(isHuismeester) return m.type!=="reservering" && m.type!=="aankomst" && m.type!=="vertrek_aankondiging"; if(isCollega) return m.ingediend_door===gebruiker?.naam; return false; };
-  const magZienTaakVoorTelling = (t) => { if(isBackoffice) return t.voor_rol==="backoffice"; if(isHuismeester) return (t.voor_rol==="huismeester"||t.voor_rol==="iedereen"||!t.voor_rol); if(isCollega) return (t.voor_rol==="iedereen"||t.voor_rol==="collega"||!t.voor_rol); return false; };
+  const magZienTaakVoorTelling = (t) => { if(isBackoffice) return t.voor_rol==="backoffice"; if(isHuismeester) return (t.voor_rol==="huismeester"||t.voor_rol==="iedereen"||!t.voor_rol); if(isCollega) return (t.voor_rol==="iedereen"||t.voor_rol==="collega"||!t.voor_rol||(t.voor_rol==="huismeester"&&isKamerControleTaak(t))); return false; };
   const openCountEcht = meldingen.filter(m => magZienMelding(m) && m.status==="open").length
     + taken.filter(t => magZienTaakVoorTelling(t) && t.status==="open").length;
   const openCountIngepland = meldingen.filter(m => magZienMelding(m) && m.status==="geaccepteerd").length
@@ -5604,7 +5611,7 @@ function TakenView({ taken, houses, gebruiker, onAdd, onUpdate, showToast, inlin
   // Inline vertrouwen we daarom puur op de al-gefilterde `taken`-prop.
   const gefilterd = taken
     .filter(t => {
-      if (t.voor_rol === "huismeester" && rolNaam !== "huismeester" && rolNaam !== "backoffice") return false;
+      if (t.voor_rol === "huismeester" && rolNaam !== "huismeester" && rolNaam !== "backoffice" && !(rolNaam === "collega" && isKamerControleTaak(t))) return false;
       if (t.voor_rol === "backoffice" && rolNaam !== "backoffice") return false;
       if (inlineMode) return true;
       if (filter === "open") return t.status === "open" || t.status === "geaccepteerd" || t.status === "bezig";
@@ -5823,7 +5830,7 @@ function TakenView({ taken, houses, gebruiker, onAdd, onUpdate, showToast, inlin
                   </div>
                 )}
                 {/* Controle checkboxes voor verhuizing taken */}
-                {((t.titel?.includes("Kamer controleren") && (isHuismeester || isBackoffice || (isCollega && t.voor_rol === "collega"))) || (t.titel?.includes("Verhuizing voltooid") && (isHuismeester || isCollega || isBackoffice))) && !gedaan && (
+                {((t.titel?.includes("Kamer controleren") && (isHuismeester || isBackoffice || (isCollega && (t.voor_rol === "collega" || isKamerControleTaak(t))))) || (t.titel?.includes("Verhuizing voltooid") && (isHuismeester || isCollega || isBackoffice))) && !gedaan && (
                   <div style={{marginTop:10,background:"#fffbeb",border:"1px solid #fcd34d",borderRadius:10,padding:"12px 14px"}}>
                     <div style={{fontSize:12,fontWeight:700,color:"#b45309",marginBottom:10}}>{tx("✅ Controlepunten afvinken")}</div>
                     {/* 29-10-2026 (vraag Hans): duidelijk maken dat dit over de NIEUWE kamer gaat en hoe je afrondt */}
@@ -6255,7 +6262,7 @@ function TakenView({ taken, houses, gebruiker, onAdd, onUpdate, showToast, inlin
               ) : (
                 <div style={{marginTop:8,display:"flex",justifyContent:"flex-end",gap:8,flexWrap:"wrap"}}>
                   {/* Bezig/kan niet alleen voor eigen rol */}
-                  {(t.voor_rol==="huismeester" ? isHuismeester : t.voor_rol==="backoffice" ? isBackoffice : true) && t.status !== "bezig" ? (
+                  {(t.voor_rol==="huismeester" ? (isHuismeester || (rolNaam==="collega" && isKamerControleTaak(t))) : t.voor_rol==="backoffice" ? isBackoffice : true) && t.status !== "bezig" ? (
                     <button onClick={()=>onUpdate(t.id,{status:"bezig"})}
                       style={{background:"#fffbeb",border:"1.5px solid #f59e0b",color:"#b45309",borderRadius:8,padding:"8px 14px",fontSize:13,fontWeight:600,cursor:"pointer",fontFamily:"inherit"}}>
                       {tx("🔄 Mee bezig")}
@@ -6265,7 +6272,7 @@ function TakenView({ taken, houses, gebruiker, onAdd, onUpdate, showToast, inlin
                       {tx("🔄 Mee bezig")}
                     </span>
                   )}
-                  {(t.voor_rol==="huismeester" ? isHuismeester : t.voor_rol==="backoffice" ? isBackoffice : true) && <button onClick={()=>setToonBlokkadeMap(p=>({...p,[t.id]:true}))}
+                  {(t.voor_rol==="huismeester" ? (isHuismeester || (rolNaam==="collega" && isKamerControleTaak(t))) : t.voor_rol==="backoffice" ? isBackoffice : true) && <button onClick={()=>setToonBlokkadeMap(p=>({...p,[t.id]:true}))}
                     style={{background:"#fef2f2",border:"1.5px solid #fecaca",color:"#ef4444",borderRadius:8,padding:"8px 14px",fontSize:13,fontWeight:600,cursor:"pointer",fontFamily:"inherit"}}>
                     {tx("🚫 Kan niet")}
                   </button>}
@@ -6290,7 +6297,7 @@ function TakenView({ taken, houses, gebruiker, onAdd, onUpdate, showToast, inlin
                   )}
                   {/* Backoffice mag altijd afvinken, anderen alleen hun eigen rol.
                       Vertrek-bevestigtaak: alleen backoffice (afsluiten als vertrek niet doorgaat). */}
-                  {(isBackoffice || (!isVertrekBevestigTaak(t.titel) && (t.voor_rol === "huismeester" ? isHuismeester : t.voor_rol === "backoffice" ? isBackoffice : true))) && (
+                  {(isBackoffice || (!isVertrekBevestigTaak(t.titel) && (t.voor_rol === "huismeester" ? (isHuismeester || (rolNaam==="collega" && isKamerControleTaak(t))) : t.voor_rol === "backoffice" ? isBackoffice : true))) && (
                     <button className="btn-g" style={{padding:"8px 16px",fontSize:13}}
                       onClick={()=>setBevestigMap(p=>({...p,[t.id]:true}))}>
                       {tx("✓ Gedaan")}
