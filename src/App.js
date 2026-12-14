@@ -615,7 +615,13 @@ function App() {
           const datum = dc ? kamer[dc.veld] : null;
           const nogGeldig = dc && !dc.geenTaak && datum && datum <= vandaag && dc.taakTitel(kamer) === t.titel;
           if (nogGeldig) continue;
-          const reden = !kamer ? "kamer bestaat niet meer"
+          // Vertrek gemeld (kamer naar "Controle"): de signaaltaak "Controleer vertrek" is dan
+          // vervangen door de echte controletaak "Kamer controleren na vertrek". Expliciet zo
+          // benoemen, anders leest het als "gecontroleerd" terwijl er nog niets is nagekeken
+          // (aanleiding 14-12-2026, Dariusz Szarntke).
+          const vervangen = kamer && kamer.status === "Controle" && t.titel.startsWith("Controleer vertrek");
+          const reden = vervangen ? `nog NIET gecontroleerd — vervangen door taak "Kamer controleren na vertrek" (huismeester)`
+            : !kamer ? "kamer bestaat niet meer"
             : (!dc || dc.geenTaak) ? `kamer staat nu op "${kamer.status}"`
             : dc.taakTitel(kamer) !== t.titel ? `kamer staat nu op naam van ${kamer.naam || "niemand"} (${kamer.status})`
             : `datum verzet naar ${datum || "(leeg)"}`;
@@ -628,7 +634,9 @@ function App() {
           gesloten++;
           await supabase.from("activiteiten").insert([{
             type: "taak_afgehandeld", gedaan_door: "Systeem (statuscontrole)",
-            omschrijving: `🧹 Taak automatisch gesloten: ${t.titel} — ${w.adres} K${t.kamer} (${reden})`,
+            omschrijving: vervangen
+              ? `🔁 Signaaltaak vervangen: ${t.titel} — ${w.adres} K${t.kamer} (${reden})`
+              : `🧹 Taak automatisch gesloten: ${t.titel} — ${w.adres} K${t.kamer} (${reden})`,
             extra: { taak_id: t.id },
           }]);
         }
