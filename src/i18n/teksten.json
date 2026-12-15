@@ -10338,5 +10338,45 @@
   "en": "⚠️ Not set yet — choose salary or margin.",
   "ro": "⚠️ Încă nestabilit — alege salariu sau marjă.",
   "pl": "⚠️ Jeszcze nieustalone — wybierz wynagrodzenie lub marżę."
+ },
+ "Geblokkeerd: geen nieuwe reserveringen, aankomsten of verhuizingen naar deze woning. Een aankomst op een al gereserveerde kamer kan nog wel.": {
+  "en": "Blocked: no new reservations, arrivals or moves to this house. An arrival on an already reserved room is still possible.",
+  "ro": "Blocat: fără rezervări, sosiri sau mutări noi în această locuință. O sosire într-o cameră deja rezervată este încă posibilă.",
+  "pl": "Zablokowane: brak nowych rezerwacji, przyjazdów i przeprowadzek do tego mieszkania. Przyjazd do już zarezerwowanego pokoju jest nadal możliwy."
+ },
+ "Per datum (optioneel)": {
+  "en": "As of date (optional)",
+  "ro": "Din data (opțional)",
+  "pl": "Od daty (opcjonalnie)"
+ },
+ "Woning gaat eruit": {
+  "en": "House is being given up",
+  "ro": "Locuința este predată",
+  "pl": "Mieszkanie zostaje oddane"
+ },
+ "per": {
+  "en": "as of",
+  "ro": "din",
+  "pl": "od"
+ },
+ "⛔ Geen nieuwe aankomsten": {
+  "en": "⛔ No new arrivals",
+  "ro": "⛔ Fără sosiri noi",
+  "pl": "⛔ Brak nowych przyjazdów"
+ },
+ "⛔ geen nieuwe aankomsten": {
+  "en": "⛔ no new arrivals",
+  "ro": "⛔ fără sosiri noi",
+  "pl": "⛔ brak nowych przyjazdów"
+ },
+ "⛔ {0} gaat eruit: geen nieuwe aankomsten. Kies een andere woning.": {
+  "en": "⛔ {0} is being given up: no new arrivals. Choose another house.",
+  "ro": "⛔ {0} este predată: fără sosiri noi. Alegeți altă locuință.",
+  "pl": "⛔ {0} zostaje oddane: brak nowych przyjazdów. Wybierz inne mieszkanie."
+ },
+ "🔻 Woning gaat eruit": {
+  "en": "🔻 House is being given up",
+  "ro": "🔻 Locuința este predată",
+  "pl": "🔻 Mieszkanie zostaje oddane"
  }
 }

@@ -222,6 +222,21 @@ function HuurInhoudingBadge({ waarde, leegTonen = false }) {
   return <span style={{padding:"2px 8px",borderRadius:4,background:h.bg,color:h.kleur,fontSize:10,fontWeight:600,whiteSpace:"nowrap"}}>{tx(h.icon)} {tx(h.label)}</span>;
 }
 
+// Woning gaat eruit (kolommen woningen.afstoten_per + geen_nieuwe_aankomsten, 15-12-2026).
+// Rood balkje zodra een van beide is gezet; geen_nieuwe_aankomsten blokkeert nieuwe
+// reserveringen, aankomsten en verhuizingen naar de woning (zie addMelding).
+function woningGaatEruit(h) { return !!(h && (h.afstoten_per || h.geen_nieuwe_aankomsten)); }
+function aankomstGeblokkeerd(h) { return !!h?.geen_nieuwe_aankomsten; }
+function AfstotenBalk({ huis, style }) {
+  if (!woningGaatEruit(huis)) return null;
+  return (
+    <div style={{background:"#dc2626",color:"white",borderRadius:6,padding:"5px 10px",fontSize:11.5,fontWeight:700,lineHeight:1.35,...style}}>
+      {tx("🔻 Woning gaat eruit")}{huis.afstoten_per?` ${tx("per")} ${fmtDateJaar(huis.afstoten_per)}`:""}
+      {aankomstGeblokkeerd(huis)&&<> · {tx("⛔ geen nieuwe aankomsten")}</>}
+    </div>
+  );
+}
+
 // Kamers met deze status tellen mee als "bezet" (bewoner is er nog steeds, alleen tijdelijk anders)
 function isBezetStatus(status) { return status === "Lopend" || status === "Ziek"; }
 
@@ -789,6 +804,20 @@ function App() {
   }
 
   async function addMelding(m) {
+    // Blokkade (15-12-2026): woning gaat eruit → geen nieuwe reserveringen/aankomsten/verhuizingen.
+    // Uitzondering: aankomst van iemand die al een reservering op die kamer had (staat er al op).
+    if (["aankomst","reservering","verhuizing"].includes(m.type)) {
+      const doel = houses.find(h => h.id === Number(m.huisId));
+      if (aankomstGeblokkeerd(doel)) {
+        const kamerObj = (doel.kamers || []).find(k => k.k === m.kamer);
+        const hadReservering = m.type === "aankomst" && kamerObj?.status === "Gereserveerd"
+          && normaliseerNaam(kamerObj.naam || "").toLowerCase() === normaliseerNaam(m.medewerker || "").toLowerCase();
+        if (!hadReservering) {
+          showToast(txv("⛔ {0} gaat eruit: geen nieuwe aankomsten. Kies een andere woning.", doel.adres), "err");
+          return;
+        }
+      }
+    }
     // Guard: voorkom dubbele aankomstmelding voor dezelfde persoon + datum.
     // Geannuleerde meldingen tellen niet mee (2026-11-11, Mircea Craciun: aankomst K3 geannuleerd,
     // nieuwe aankomst K2 op dezelfde datum werd geweigerd).
@@ -1722,6 +1751,8 @@ function App() {
     { key: "stad",                label: "Stad" },
     { key: "standaard_sleutels", label: "Standaard sleutels" },
     { key: "huur_inhouding",     label: "Huur ingehouden via" },
+    { key: "afstoten_per",       label: "Woning gaat eruit per" },
+    { key: "geen_nieuwe_aankomsten", label: "Geen nieuwe aankomsten" },
   ];
 
   function woningVeldWijzigingen(oud, nieuw) {
@@ -7132,8 +7163,9 @@ function MeldingForm({ houses, meldingen=[], onSubmit, showToast, taal="nl", toe
           <div>
             <label className="fl">{tx("Woning")}</label>
             <select className="fs" value={huisId} onChange={e=>{setHuisId(e.target.value);setKamer("");}}>
-              {steden.map(stad=>(<optgroup key={stad} label={tx(stad)}>{houses.filter(h=>h.stad===stad).map(h=><option key={h.id} value={h.id}>{tx(h.adres)}</option>)}</optgroup>))}
+              {steden.map(stad=>(<optgroup key={stad} label={tx(stad)}>{houses.filter(h=>h.stad===stad).map(h=><option key={h.id} value={h.id}>{aankomstGeblokkeerd(h)?"⛔ ":woningGaatEruit(h)?"🔻 ":""}{tx(h.adres)}</option>)}</optgroup>))}
             </select>
+            {(type==="aankomst"||type==="reservering")&&<AfstotenBalk huis={selectedHouse} style={{marginTop:6}}/>}
           </div>
           <div>
             <label className="fl">{tx("Kamernummer")}</label>
@@ -7154,7 +7186,7 @@ function MeldingForm({ houses, meldingen=[], onSubmit, showToast, taal="nl", toe
               <label className="fl">{tx("Van woning")}</label>
               <select className="fs" value={vanHuisId} onChange={e=>{setVanHuisId(e.target.value);setVanKamer("");}}>
                 <option value="">{tx("Huidige woning")}</option>
-                {steden.map(stad=>(<optgroup key={stad} label={tx(stad)}>{houses.filter(h=>h.stad===stad).map(h=><option key={h.id} value={h.id}>{tx(h.adres)}</option>)}</optgroup>))}
+                {steden.map(stad=>(<optgroup key={stad} label={tx(stad)}>{houses.filter(h=>h.stad===stad).map(h=><option key={h.id} value={h.id}>{aankomstGeblokkeerd(h)?"⛔ ":woningGaatEruit(h)?"🔻 ":""}{tx(h.adres)}</option>)}</optgroup>))}
               </select>
             </div>
             <div>
@@ -7168,8 +7200,9 @@ function MeldingForm({ houses, meldingen=[], onSubmit, showToast, taal="nl", toe
               <label className="fl">{tx("Naar woning")}</label>
               <select className="fs" value={naarHuisId} onChange={e=>{setNaarHuisId(e.target.value);setNaarKamer("");}}>
                 <option value="">{tx("Nieuwe woning")}</option>
-                {steden.map(stad=>(<optgroup key={stad} label={tx(stad)}>{houses.filter(h=>h.stad===stad).map(h=><option key={h.id} value={h.id}>{tx(h.adres)}</option>)}</optgroup>))}
+                {steden.map(stad=>(<optgroup key={stad} label={tx(stad)}>{houses.filter(h=>h.stad===stad).map(h=><option key={h.id} value={h.id}>{aankomstGeblokkeerd(h)?"⛔ ":woningGaatEruit(h)?"🔻 ":""}{tx(h.adres)}</option>)}</optgroup>))}
               </select>
+              <AfstotenBalk huis={naarHuis} style={{marginTop:6}}/>
             </div>
             <div>
               <label className="fl">{tx("Naar kamer")}</label>
@@ -7679,9 +7712,9 @@ function WoningenDetail({houses, onUpdateWoning}) {
           const hasIssue=h.kamers.some(k=>k.status==="Controle"||k.status==="Moet aan het werk");
           const hasVrij=h.kamers.some(k=>k.status==="Beschikbaar");
           return(
-            <div key={h.id} className="card" style={{borderTop:`3px solid ${hasIssue?"#ef4444":hasVrij?C.blauw:C.groen}`,padding:"18px 18px 14px"}}>
+            <div key={h.id} className="card" style={{borderTop:`3px solid ${woningGaatEruit(h)?"#dc2626":hasIssue?"#ef4444":hasVrij?C.blauw:C.groen}`,padding:"18px 18px 14px",...(woningGaatEruit(h)?{background:"#fef2f2"}:{})}}>
               <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",marginBottom:12}}>
-                <div><div style={{fontWeight:800,fontSize:15,color:C.text}}>{tx(h.adres)}</div><div style={{fontSize:12,color:C.muted,marginTop:2}}>{tx(h.stad)} · {tx(h.postcode)}</div><div style={{marginTop:4}}><HuurInhoudingBadge waarde={h.huur_inhouding}/></div></div>
+                <div><div style={{fontWeight:800,fontSize:15,color:C.text}}>{tx(h.adres)}</div><div style={{fontSize:12,color:C.muted,marginTop:2}}>{tx(h.stad)} · {tx(h.postcode)}</div><div style={{marginTop:4}}><HuurInhoudingBadge waarde={h.huur_inhouding}/></div><AfstotenBalk huis={h} style={{marginTop:6}}/></div>
                 <div style={{textAlign:"right",flexShrink:0,marginLeft:10}}><div style={{fontSize:22,fontWeight:800,color:C.blauw,lineHeight:1}}>{tx(bezette)}<span style={{fontSize:13,color:C.muted}}>/{tx(h.kamers.length)}</span></div><div style={{fontSize:10,color:C.muted,marginTop:2}}>{tx("bezet")}</div></div>
               </div>
               <div style={{display:"flex",gap:4,flexWrap:"wrap",marginBottom:12}}>
@@ -8256,6 +8289,7 @@ function WoningBeheer({houses,onAdd,onUpdate,onArchiveer,showToast}) {
                   style={{background:geselecteerd===h.id?C.blauw+"12":"white",border:`1.5px solid ${geselecteerd===h.id?C.blauw:C.border}`,borderRadius:10,padding:"10px 14px",color:C.text,textAlign:"left",transition:"all .15s",cursor:"pointer"}}>
                   <div style={{fontWeight:700,fontSize:13}}>{tx(h.adres)}</div>
                   <div style={{fontSize:11,color:C.muted,marginTop:2,display:"flex",gap:6,alignItems:"center",flexWrap:"wrap"}}>{tx(h.kamers.length)} {tx("kamers")} <HuurInhoudingBadge waarde={h.huur_inhouding} leegTonen/></div>
+                  <AfstotenBalk huis={h} style={{marginTop:6}}/>
                 </button>
               ))}
             </div>
@@ -8286,6 +8320,22 @@ function WoningBeheer({houses,onAdd,onUpdate,onArchiveer,showToast}) {
                 })}
               </div>
               {!huis.huur_inhouding&&<div style={{fontSize:12,color:"#b45309",marginTop:8}}>{tx("⚠️ Nog niet vastgelegd — kies salaris of marge.")}</div>}
+            </div>
+            <div className="card" style={{marginBottom:16,borderTop:`3px solid ${woningGaatEruit(huis)?"#dc2626":C.border}`}}>
+              <div style={{fontWeight:700,fontSize:13,marginBottom:6,color:C.blauw}}>{tx("Woning gaat eruit")}</div>
+              <AfstotenBalk huis={huis} style={{marginBottom:10}}/>
+              <div style={{display:"flex",gap:12,flexWrap:"wrap",alignItems:"center"}}>
+                <label style={{fontSize:12,color:C.muted}}>{tx("Per datum (optioneel)")}
+                  <input type="date" className="fi" disabled={saving} value={huis.afstoten_per||""} style={{marginLeft:8,width:160,fontSize:13}}
+                    onChange={async e=>{setSaving(true);await onUpdate(huis.id,{afstoten_per:e.target.value||null},huis);setSaving(false);}}/>
+                </label>
+                <label style={{fontSize:13,fontWeight:600,display:"flex",alignItems:"center",gap:6,cursor:"pointer"}}>
+                  <input type="checkbox" disabled={saving} checked={!!huis.geen_nieuwe_aankomsten}
+                    onChange={async e=>{setSaving(true);await onUpdate(huis.id,{geen_nieuwe_aankomsten:e.target.checked},huis);setSaving(false);}}/>
+                  {tx("⛔ Geen nieuwe aankomsten")}
+                </label>
+              </div>
+              <div style={{fontSize:12,color:C.muted,marginTop:8}}>{tx("Geblokkeerd: geen nieuwe reserveringen, aankomsten of verhuizingen naar deze woning. Een aankomst op een al gereserveerde kamer kan nog wel.")}</div>
             </div>
             <div className="card" style={{marginBottom:16}}>
               <div style={{fontWeight:700,fontSize:13,marginBottom:14,color:C.blauw}}>{tx("Kamers")}</div>
