@@ -10288,5 +10288,55 @@
   "en": "received clothing before",
   "ro": "a primit haine anterior",
   "pl": "wcześniej wydano odzież"
+ },
+ "Datum vertrek": {
+  "en": "Departure date",
+  "ro": "Data plecării",
+  "pl": "Data wyjazdu"
+ },
+ "Geldt voor alle bewoners van deze woning.": {
+  "en": "Applies to all residents of this house.",
+  "ro": "Se aplică tuturor locatarilor acestei locuințe.",
+  "pl": "Dotyczy wszystkich mieszkańców tego domu."
+ },
+ "Huur ingehouden via": {
+  "en": "Rent deducted via",
+  "ro": "Chirie reținută prin",
+  "pl": "Czynsz potrącany przez"
+ },
+ "Via marge": {
+  "en": "Via margin",
+  "ro": "Prin marjă",
+  "pl": "Przez marżę"
+ },
+ "Via salaris": {
+  "en": "Via salary",
+  "ro": "Prin salariu",
+  "pl": "Przez wynagrodzenie"
+ },
+ "terug onbekend": {
+  "en": "return unknown",
+  "ro": "întoarcere necunoscută",
+  "pl": "powrót nieznany"
+ },
+ "weg": {
+  "en": "away",
+  "ro": "plecat",
+  "pl": "wyjazd"
+ },
+ "⚠️ Datum vertrek ligt na datum terug.": {
+  "en": "⚠️ Departure date is after return date.",
+  "ro": "⚠️ Data plecării este după data întoarcerii.",
+  "pl": "⚠️ Data wyjazdu jest późniejsza niż data powrotu."
+ },
+ "⚠️ Huur: niet vastgelegd": {
+  "en": "⚠️ Rent: not set",
+  "ro": "⚠️ Chirie: nestabilită",
+  "pl": "⚠️ Czynsz: nieustalony"
+ },
+ "⚠️ Nog niet vastgelegd — kies salaris of marge.": {
+  "en": "⚠️ Not set yet — choose salary or margin.",
+  "ro": "⚠️ Încă nestabilit — alege salariu sau marjă.",
+  "pl": "⚠️ Jeszcze nieustalone — wybierz wynagrodzenie lub marżę."
  }
 }
