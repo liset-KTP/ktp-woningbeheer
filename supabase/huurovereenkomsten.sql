@@ -21,6 +21,7 @@ CREATE TABLE IF NOT EXISTS huurovereenkomsten (
   einddatum_handmatig  boolean NOT NULL DEFAULT false,
   uit_dienst_datum     date,
   werkgever            text CHECK (werkgever IN ('KTP','FP')),
+  huur_inhouding       text CHECK (huur_inhouding IN ('salaris','marge')), -- huur via loon of via marge opdrachtgever
   huurprijs            numeric,
   borg                 numeric,
   taal                 text CHECK (taal IN ('NL','EN','PL','RO')),
@@ -64,7 +65,7 @@ CREATE POLICY allow_all_huurovereenkomsten ON huurovereenkomsten FOR ALL TO anon
 --    Draait bij openen van de pagina Huurcontracten (supabase.rpc('huurovereenkomsten_sync')).
 --    - bewoner niet meer in een kamer   -> regel afgesloten (vertrokken), datum = laatste vertrekmelding
 --    - bewoner in andere woning/kamer    -> oude regel afgesloten (verhuisd), nieuwe regel 'verhuizing'
---                                           met dezelfde eerste aankomst/einddatum/huurprijs/borg/taal
+--                                           met dezelfde eerste aankomst/einddatum/huurprijs/huur_inhouding/borg/taal
 --    - nieuwe bewoner                    -> regel 'te_maken', voorgevuld uit aankomst-/verhuismelding en borgplan
 --    Einddatum = eerste aankomst + 6 maanden - 1 dag (afspraak KTP), maar nooit later dan
 --    26 weken incl. begindatum (+181 dagen) = maximum volgens het contract. Zelfde regel in de app (berekenEinde).
@@ -118,10 +119,10 @@ begin
     update huurovereenkomsten set actief = false, afgesloten_reden = 'verhuisd',
       afgesloten_op = coalesce(v_verh, current_date), bijgewerkt_door = 'sync' where id = oud.id;
     insert into huurovereenkomsten (naam_medewerker, woning_id, kamer, soort, melding_id, begindatum,
-        eerste_aankomst, einddatum, einddatum_handmatig, uit_dienst_datum, werkgever, huurprijs, borg, taal, vorige_id, bijgewerkt_door)
+        eerste_aankomst, einddatum, einddatum_handmatig, uit_dienst_datum, werkgever, huur_inhouding, huurprijs, borg, taal, vorige_id, bijgewerkt_door)
     values (r.naam, r.woning_id, r.kamer, 'verhuizing', v_verh_id, v_verh,
         oud.eerste_aankomst, oud.einddatum, oud.einddatum_handmatig, oud.uit_dienst_datum,
-        oud.werkgever, oud.huurprijs, oud.borg, oud.taal, oud.id, 'sync');
+        oud.werkgever, oud.huur_inhouding, oud.huurprijs, oud.borg, oud.taal, oud.id, 'sync');
     n_verhuisd := n_verhuisd + 1;
   end loop;
 
