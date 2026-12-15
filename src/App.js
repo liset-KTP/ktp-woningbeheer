@@ -207,13 +207,30 @@ const STATUS_MAP = {
 };
 const STATUSSEN = Object.keys(STATUS_MAP);
 
+// Hoe wordt de huur van een woning verrekend? Op woningniveau (kolom woningen.huur_inhouding).
+// salaris = ingehouden op het loon van de medewerker; marge = verwerkt in de marge/het tarief
+// richting opdrachtgever (niet op de loonstrook). Leeg = nog niet vastgelegd.
+const HUUR_INHOUDING = {
+  salaris: { label: "Via salaris", icon: "💼", kleur: "#1d4ed8", bg: "#dbeafe" },
+  marge:   { label: "Via marge",   icon: "📈", kleur: "#7c3aed", bg: "#ede9fe" },
+};
+function HuurInhoudingBadge({ waarde, leegTonen = false }) {
+  const h = HUUR_INHOUDING[waarde];
+  if (!h) return leegTonen
+    ? <span style={{padding:"2px 8px",borderRadius:4,background:"#fef3c7",color:"#b45309",fontSize:10,fontWeight:600}}>{tx("⚠️ Huur: niet vastgelegd")}</span>
+    : null;
+  return <span style={{padding:"2px 8px",borderRadius:4,background:h.bg,color:h.kleur,fontSize:10,fontWeight:600,whiteSpace:"nowrap"}}>{tx(h.icon)} {tx(h.label)}</span>;
+}
+
 // Kamers met deze status tellen mee als "bezet" (bewoner is er nog steeds, alleen tijdelijk anders)
 function isBezetStatus(status) { return status === "Lopend" || status === "Ziek"; }
 
 // Per status: optioneel datumveld + hoe dat datumveld heet/eruitziet + wat de automatische
 // controletaak moet zeggen zodra de datum verstreken is en de status niet is bijgewerkt.
 const STATUS_DATUM = {
-  "Vakantie": { veld:"vakantieTot",  icon:"🏖", label:"Datum terug", kleur:"#0f766e",
+  // vanVeld/vanLabel: optionele begindatum (alleen vakantie: wanneer vertrokken). Telt niet mee
+  // voor de automatische controle-taak; die kijkt alleen naar `veld` (datum terug).
+  "Vakantie": { veld:"vakantieTot",  icon:"🏖", label:"Datum terug", kleur:"#0f766e", vanVeld:"vakantieVan", vanLabel:"Datum vertrek",
     taakTitel:(k)=>`Controleer terugkomst vakantie — ${k.naam||"kamer "+k.k}`,
     taakTekst:(k,h)=>`${k.naam||"Bewoner"} zou terug moeten zijn van vakantie op ${k.vakantieTot} (kamer ${k.k}, ${h.adres}, ${h.stad}). Controleer of dit klopt en zet de kamerstatus terug naar "Lopend", of pas de datum aan als het nog niet zover is.` },
   "Ziek": { veld:"ziekTot", icon:"🤒", label:"Verwachte hersteldatum", kleur:"#a16207",
@@ -232,7 +249,7 @@ const STATUS_DATUM = {
     taakTitel:(k)=>`Controleer aankomst — ${k.naam||"kamer "+k.k}`,
     taakTekst:(k,h)=>`${k.naam||"Bewoner"} zou aangekomen moeten zijn op ${k.aankomstDatum} in kamer ${k.k} (${h.adres}, ${h.stad}), maar de kamer staat nog op "Gereserveerd". Controleer of de aankomst heeft plaatsgevonden en werk de kamerstatus bij naar "Lopend", of pas de datum aan als de aankomst is verzet.` },
 };
-const STATUS_DATUM_VELDEN = Object.values(STATUS_DATUM).map(c=>c.veld); // alle mogelijke datumvelden, voor het opschonen bij opslaan
+const STATUS_DATUM_VELDEN = Object.values(STATUS_DATUM).flatMap(c=>c.vanVeld?[c.vanVeld,c.veld]:[c.veld]); // alle mogelijke datumvelden, voor het opschonen bij opslaan
 
 // Bewaar alleen het datumveld dat bij de huidige status hoort; maak de rest leeg.
 // Voorkomt dat een oude "terugkomstdatum" blijft hangen nadat de status is gewijzigd.
@@ -241,7 +258,40 @@ function sanitizeKamerDatums(waarden) {
   STATUS_DATUM_VELDEN.forEach(v => { schoon[v] = ""; });
   const dc = STATUS_DATUM[waarden.status];
   if (dc) schoon[dc.veld] = waarden[dc.veld] || "";
+  if (dc?.vanVeld) schoon[dc.vanVeld] = waarden[dc.vanVeld] || "";
   return schoon;
+}
+
+// "vanaf 01-07 · terug 21-07" voor statussen met een begindatum (vakantie), anders alleen de einddatum.
+function statusPeriodeTekst(dc, k) {
+  const van = dc?.vanVeld ? k[dc.vanVeld] : null;
+  const tot = k[dc.veld];
+  if (van && tot) return `${tx("weg")} ${van} · ${tx("terug")} ${tot}`;
+  if (van) return `${tx("weg")} ${van} · ${tx("terug onbekend")}`;
+  return tot || "";
+}
+
+// Datumvelden bij een status: bij vakantie twee (vertrek + terug), anders één.
+function StatusDatumVelden({ dc, waarden, onChange, compact = false }) {
+  const lblStyle = {fontSize:10,fontWeight:600,color:dc.kleur,display:"block",marginBottom:3,textTransform:"uppercase",letterSpacing:".5px"};
+  const inStyle = compact ? {fontSize:12,padding:"6px 10px"} : {fontSize:12};
+  const van = dc.vanVeld ? waarden[dc.vanVeld] : null;
+  const tot = waarden[dc.veld];
+  const veld = (key, label) => (
+    <div style={{flex:1,minWidth:130}}>
+      <label style={lblStyle}>{tx(dc.icon)} {tx(label)}</label>
+      <WeekDatePicker className="fi" value={waarden[key]||""} onChange={v=>onChange(key, v)} style={inStyle}/>
+    </div>
+  );
+  return (
+    <div style={{marginBottom:8}}>
+      <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
+        {dc.vanVeld && veld(dc.vanVeld, dc.vanLabel)}
+        {veld(dc.veld, dc.label)}
+      </div>
+      {van && tot && van > tot && <div style={{fontSize:11,color:"#c2410c",marginTop:4}}>{tx("⚠️ Datum vertrek ligt na datum terug.")}</div>}
+    </div>
+  );
 }
 
 // ─── CHECKLIST FALLBACK (worden geladen uit Supabase) ────────────────────────
@@ -1671,6 +1721,7 @@ function App() {
     { key: "postcode",           label: "Postcode" },
     { key: "stad",                label: "Stad" },
     { key: "standaard_sleutels", label: "Standaard sleutels" },
+    { key: "huur_inhouding",     label: "Huur ingehouden via" },
   ];
 
   function woningVeldWijzigingen(oud, nieuw) {
@@ -7588,7 +7639,7 @@ function WoningenDetail({houses, onUpdateWoning}) {
   function startBewerk(huis, k) {
     setBewerkKamer({huisId:huis.id, kamerNr:k.k});
     setBewerkWaarden({naam:k.naam||"", bedrijf:k.bedrijf||"", status:k.status||"Beschikbaar", opmerking:k.opmerking||"",
-      vakantieTot:k.vakantieTot||"", ziekTot:k.ziekTot||"", moetWegVoor:k.moetWegVoor||"", controleOp:k.controleOp||"", aankomstDatum:k.aankomstDatum||""});
+      vakantieVan:k.vakantieVan||"", vakantieTot:k.vakantieTot||"", ziekTot:k.ziekTot||"", moetWegVoor:k.moetWegVoor||"", controleOp:k.controleOp||"", aankomstDatum:k.aankomstDatum||""});
   }
 
   async function slaBewerk(huis) {
@@ -7630,7 +7681,7 @@ function WoningenDetail({houses, onUpdateWoning}) {
           return(
             <div key={h.id} className="card" style={{borderTop:`3px solid ${hasIssue?"#ef4444":hasVrij?C.blauw:C.groen}`,padding:"18px 18px 14px"}}>
               <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",marginBottom:12}}>
-                <div><div style={{fontWeight:800,fontSize:15,color:C.text}}>{tx(h.adres)}</div><div style={{fontSize:12,color:C.muted,marginTop:2}}>{tx(h.stad)} · {tx(h.postcode)}</div></div>
+                <div><div style={{fontWeight:800,fontSize:15,color:C.text}}>{tx(h.adres)}</div><div style={{fontSize:12,color:C.muted,marginTop:2}}>{tx(h.stad)} · {tx(h.postcode)}</div><div style={{marginTop:4}}><HuurInhoudingBadge waarde={h.huur_inhouding}/></div></div>
                 <div style={{textAlign:"right",flexShrink:0,marginLeft:10}}><div style={{fontSize:22,fontWeight:800,color:C.blauw,lineHeight:1}}>{tx(bezette)}<span style={{fontSize:13,color:C.muted}}>/{tx(h.kamers.length)}</span></div><div style={{fontSize:10,color:C.muted,marginTop:2}}>{tx("bezet")}</div></div>
               </div>
               <div style={{display:"flex",gap:4,flexWrap:"wrap",marginBottom:12}}>
@@ -7668,12 +7719,9 @@ function WoningenDetail({houses, onUpdateWoning}) {
                               {STATUSSEN.map(s=><option key={s} value={s}>{tx(s)}</option>)}
                             </select>
                           </div>
-                          {STATUS_DATUM[bewerkWaarden.status]&&(()=>{const dc=STATUS_DATUM[bewerkWaarden.status];return(
-                            <div style={{marginBottom:8}}>
-                              <label style={{fontSize:10,fontWeight:600,color:dc.kleur,display:"block",marginBottom:3,textTransform:"uppercase",letterSpacing:".5px"}}>{tx(dc.icon)} {tx(dc.label)}</label>
-                              <WeekDatePicker className="fi" value={bewerkWaarden[dc.veld]||""} onChange={v=>setBewerkWaarden(p=>({...p,[dc.veld]:v}))} style={{fontSize:12,padding:"6px 10px"}}/>
-                            </div>
-                          );})()}
+                          {STATUS_DATUM[bewerkWaarden.status]&&(
+                            <StatusDatumVelden compact dc={STATUS_DATUM[bewerkWaarden.status]} waarden={bewerkWaarden} onChange={(key,v)=>setBewerkWaarden(p=>({...p,[key]:v}))}/>
+                          )}
                           <div style={{display:"flex",gap:6}}>
                             <button className="btn-b" style={{flex:1,padding:"7px",fontSize:12}} onClick={()=>slaBewerk(h)} disabled={saving}>
                               {saving?"⏳":tx("✓ Opslaan")}
@@ -7698,16 +7746,17 @@ function WoningenDetail({houses, onUpdateWoning}) {
                                 title={tx("Bewerken")}>✏️</button>
                             )}
                           </div>
-                          {(()=>{const dc=STATUS_DATUM[k.status];const datum=dc?k[dc.veld]:null;
-                            if(!k.opmerking&&!datum) return null;
+                          {(()=>{const dc=STATUS_DATUM[k.status];const datum=dc?k[dc.veld]:null;const van=dc?.vanVeld?k[dc.vanVeld]:null;
+                            if(!k.opmerking&&!datum&&!van) return null;
                             const verstreken=datum&&datum<=todayISO();
                             return(
                               <div style={{fontSize:11,color:"#0f766e",padding:"0 8px 2px 22px",fontStyle:"italic"}}>
                                 {k.opmerking&&<span>📝 {tx(k.opmerking)}</span>}
+                                {van&&<span style={{marginLeft:k.opmerking?8:0}}>{tx(dc.icon)} {tx(dc.vanLabel).toLowerCase()}: {tx(van)}</span>}
                                 {datum&&(
                                   verstreken
-                                    ? <span style={{color:"#c2410c",fontWeight:700,marginLeft:k.opmerking?8:0}}>⚠ {tx(dc.label).toLowerCase()} {tx(datum)} {tx("verstreken — controleer")}</span>
-                                    : <span style={{marginLeft:k.opmerking?8:0}}>{tx(dc.icon)} {tx(dc.label).toLowerCase()}: {tx(datum)}</span>
+                                    ? <span style={{color:"#c2410c",fontWeight:700,marginLeft:(k.opmerking||van)?8:0}}>⚠ {tx(dc.label).toLowerCase()} {tx(datum)} {tx("verstreken — controleer")}</span>
+                                    : <span style={{marginLeft:(k.opmerking||van)?8:0}}>{van?"":tx(dc.icon)+" "}{tx(dc.label).toLowerCase()}: {tx(datum)}</span>
                                 )}
                               </div>
                             );
@@ -8152,7 +8201,7 @@ function WoningBeheer({houses,onAdd,onUpdate,onArchiveer,showToast}) {
   const [geselecteerd,setGeselecteerd]=useState(null);
   const [nieuweWoning,setNieuweWoning]=useState({stad:"",adres:"",postcode:""});
   const [toonNieuwe,setToonNieuwe]=useState(false);
-  const [nieuweKamer,setNieuweKamer]=useState({k:"",naam:"",bedrijf:"",status:"Beschikbaar",opmerking:"",vakantieTot:"",ziekTot:"",moetWegVoor:"",controleOp:"",aankomstDatum:""});
+  const [nieuweKamer,setNieuweKamer]=useState({k:"",naam:"",bedrijf:"",status:"Beschikbaar",opmerking:"",vakantieVan:"",vakantieTot:"",ziekTot:"",moetWegVoor:"",controleOp:"",aankomstDatum:""});
   const [bewerkKamer,setBewerkKamer]=useState(null);
   const [saving,setSaving]=useState(false);
   const huis=houses.find(h=>h.id===geselecteerd);
@@ -8170,7 +8219,7 @@ function WoningBeheer({houses,onAdd,onUpdate,onArchiveer,showToast}) {
     if(!huis) return;
     if(huis.kamers.some(k=>k.k===nieuweKamer.k)){showToast(tx("Kamernummer bestaat al"),"err");return;}
     setSaving(true);await onUpdate(huis.id,{kamers:sorteerKamers([...huis.kamers,sanitizeKamerDatums(nieuweKamer)])},huis);setSaving(false);
-    setNieuweKamer({k:"",naam:"",bedrijf:"",status:"Beschikbaar",opmerking:"",vakantieTot:"",ziekTot:"",moetWegVoor:"",controleOp:"",aankomstDatum:""});
+    setNieuweKamer({k:"",naam:"",bedrijf:"",status:"Beschikbaar",opmerking:"",vakantieVan:"",vakantieTot:"",ziekTot:"",moetWegVoor:"",controleOp:"",aankomstDatum:""});
   }
   async function kamerOpslaan(nr,u) { if(!huis) return; const waarden = sanitizeKamerDatums(u); setSaving(true); await onUpdate(huis.id,{kamers:huis.kamers.map(k=>k.k===nr?{...k,...waarden}:k)},huis); setSaving(false); setBewerkKamer(null); }
   async function kamerVerwijderen(nr) { if(!huis||!window.confirm(txv("Kamer {0} verwijderen?", nr))) return; setSaving(true); await onUpdate(huis.id,{kamers:huis.kamers.filter(k=>k.k!==nr)},huis); setSaving(false); }
@@ -8206,7 +8255,7 @@ function WoningBeheer({houses,onAdd,onUpdate,onArchiveer,showToast}) {
                 <button key={h.id} onClick={()=>setGeselecteerd(h.id)}
                   style={{background:geselecteerd===h.id?C.blauw+"12":"white",border:`1.5px solid ${geselecteerd===h.id?C.blauw:C.border}`,borderRadius:10,padding:"10px 14px",color:C.text,textAlign:"left",transition:"all .15s",cursor:"pointer"}}>
                   <div style={{fontWeight:700,fontSize:13}}>{tx(h.adres)}</div>
-                  <div style={{fontSize:11,color:C.muted,marginTop:2}}>{tx(h.kamers.length)} {tx("kamers")}</div>
+                  <div style={{fontSize:11,color:C.muted,marginTop:2,display:"flex",gap:6,alignItems:"center",flexWrap:"wrap"}}>{tx(h.kamers.length)} {tx("kamers")} <HuurInhoudingBadge waarde={h.huur_inhouding} leegTonen/></div>
                 </button>
               ))}
             </div>
@@ -8217,8 +8266,26 @@ function WoningBeheer({houses,onAdd,onUpdate,onArchiveer,showToast}) {
         {!huis?<div className="card" style={{textAlign:"center",padding:"60px 20px"}}><div style={{fontSize:40,marginBottom:10}}>👈</div><div style={{color:C.muted}}>{tx("Selecteer een woning")}</div></div>:(
           <div>
             <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",marginBottom:20}}>
-              <div><h3 style={{fontSize:18,fontWeight:800,color:C.blauw}}>{tx(huis.adres)}</h3><div style={{fontSize:13,color:C.muted,marginTop:2}}>{tx(huis.stad)} · {tx(huis.postcode)} · {tx(huis.kamers.length)} {tx("kamers")}</div></div>
+              <div><h3 style={{fontSize:18,fontWeight:800,color:C.blauw}}>{tx(huis.adres)}</h3><div style={{fontSize:13,color:C.muted,marginTop:2}}>{tx(huis.stad)} · {tx(huis.postcode)} · {tx(huis.kamers.length)} {tx("kamers")}</div><div style={{marginTop:6}}><HuurInhoudingBadge waarde={huis.huur_inhouding} leegTonen/></div></div>
               <button className="btn-r" onClick={()=>woningArchiveren(huis.id)}>{tx("🗃 Archiveren")}</button>
+            </div>
+            <div className="card" style={{marginBottom:16,borderTop:`3px solid ${HUUR_INHOUDING[huis.huur_inhouding]?.kleur||"#f59e0b"}`}}>
+              <div style={{fontWeight:700,fontSize:13,marginBottom:6,color:C.blauw}}>{tx("Huur ingehouden via")}</div>
+              <div style={{fontSize:12,color:C.muted,marginBottom:10}}>{tx("Geldt voor alle bewoners van deze woning.")}</div>
+              <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
+                {Object.entries(HUUR_INHOUDING).map(([key,h])=>{
+                  const actief=huis.huur_inhouding===key;
+                  return(
+                    <button key={key} disabled={saving||actief}
+                      onClick={async()=>{setSaving(true);await onUpdate(huis.id,{huur_inhouding:key},huis);setSaving(false);}}
+                      style={{flex:1,minWidth:140,padding:"10px 12px",borderRadius:8,fontSize:13,fontWeight:700,cursor:actief?"default":"pointer",fontFamily:"inherit",
+                        background:actief?h.bg:"white",color:actief?h.kleur:C.muted,border:`1.5px solid ${actief?h.kleur:C.border}`}}>
+                      {tx(h.icon)} {tx(h.label)}{actief?" ✓":""}
+                    </button>
+                  );
+                })}
+              </div>
+              {!huis.huur_inhouding&&<div style={{fontSize:12,color:"#b45309",marginTop:8}}>{tx("⚠️ Nog niet vastgelegd — kies salaris of marge.")}</div>}
             </div>
             <div className="card" style={{marginBottom:16}}>
               <div style={{fontWeight:700,fontSize:13,marginBottom:14,color:C.blauw}}>{tx("Kamers")}</div>
@@ -8232,8 +8299,8 @@ function WoningBeheer({houses,onAdd,onUpdate,onArchiveer,showToast}) {
                     <span style={{flex:1,fontSize:13,color:k.naam?C.text:"#aab4c4",fontStyle:k.naam?"normal":"italic"}}>{k.naam||tx("leeg")}</span>
                     {k.bedrijf&&<span style={{fontSize:11,color:C.muted}}>{tx(k.bedrijf)}</span>}
                     {k.opmerking&&<span title={tx(k.opmerking)} style={{fontSize:12,cursor:"help"}}>📝</span>}
-                    {STATUS_DATUM[k.status]&&k[STATUS_DATUM[k.status].veld]&&(()=>{const dc=STATUS_DATUM[k.status];const datum=k[dc.veld];return(
-                      <span title={`${dc.label}: ${datum}`} style={{fontSize:10,fontWeight:600,color:datum<=todayISO()?"#c2410c":dc.kleur}}>{tx(dc.icon)} {tx(datum)}</span>
+                    {STATUS_DATUM[k.status]&&(k[STATUS_DATUM[k.status].veld]||k[STATUS_DATUM[k.status].vanVeld])&&(()=>{const dc=STATUS_DATUM[k.status];const datum=k[dc.veld];return(
+                      <span title={dc.vanVeld?statusPeriodeTekst(dc,k):`${dc.label}: ${datum}`} style={{fontSize:10,fontWeight:600,color:datum&&datum<=todayISO()?"#c2410c":dc.kleur}}>{tx(dc.icon)} {statusPeriodeTekst(dc,k)}</span>
                     );})()}
                     <span style={{padding:"2px 8px",borderRadius:4,background:STATUS_MAP[k.status]?.bg||C.bg,color:STATUS_MAP[k.status]?.text||C.muted,fontSize:10,fontWeight:600}}>{tx(k.status)}</span>
                     <button className="btn-out" style={{padding:"4px 10px",fontSize:11}} onClick={()=>setBewerkKamer(k.k)}>✏️</button>
@@ -8251,9 +8318,9 @@ function WoningBeheer({houses,onAdd,onUpdate,onArchiveer,showToast}) {
               </div>
               <div style={{marginBottom:12}}><label className="fl">{tx("Opmerking")}</label><input className="fi" value={nieuweKamer.opmerking} onChange={e=>setNieuweKamer(p=>({...p,opmerking:e.target.value}))} placeholder={tx("Optioneel")} style={{fontSize:13}}/></div>
               <div style={{marginBottom:12}}><label className="fl">{tx("Status")}</label><select className="fs" value={nieuweKamer.status} onChange={e=>setNieuweKamer(p=>({...p,status:e.target.value}))} style={{fontSize:13}}>{STATUSSEN.map(s=><option key={s} value={s}>{tx(s)}</option>)}</select></div>
-              {STATUS_DATUM[nieuweKamer.status]&&(()=>{const dc=STATUS_DATUM[nieuweKamer.status];return(
-                <div style={{marginBottom:12}}><label className="fl">{tx(dc.icon)} {tx(dc.label)}</label><WeekDatePicker className="fi" value={nieuweKamer[dc.veld]||""} onChange={v=>setNieuweKamer(p=>({...p,[dc.veld]:v}))} style={{fontSize:13}}/></div>
-              );})()}
+              {STATUS_DATUM[nieuweKamer.status]&&(
+                <div style={{marginBottom:4}}><StatusDatumVelden dc={STATUS_DATUM[nieuweKamer.status]} waarden={nieuweKamer} onChange={(key,v)=>setNieuweKamer(p=>({...p,[key]:v}))}/></div>
+              )}
               <button className="btn-g" style={{width:"100%",padding:10,fontSize:13}} onClick={kamerToevoegen} disabled={saving}>{saving?tx("⏳ Opslaan..."):tx("✓ Kamer toevoegen")}</button>
             </div>
           </div>
@@ -8268,7 +8335,7 @@ function KamerBewerken({kamer,onSave,onCancel,saving}) {
   const [bedrijf,setBedrijf]=useState(kamer.bedrijf||"");
   const [status,setStatus]=useState(kamer.status||"Beschikbaar");
   const [opmerking,setOpmerking]=useState(kamer.opmerking||"");
-  const [datums,setDatums]=useState({vakantieTot:kamer.vakantieTot||"", ziekTot:kamer.ziekTot||"", moetWegVoor:kamer.moetWegVoor||"", controleOp:kamer.controleOp||"", aankomstDatum:kamer.aankomstDatum||""});
+  const [datums,setDatums]=useState({vakantieVan:kamer.vakantieVan||"", vakantieTot:kamer.vakantieTot||"", ziekTot:kamer.ziekTot||"", moetWegVoor:kamer.moetWegVoor||"", controleOp:kamer.controleOp||"", aankomstDatum:kamer.aankomstDatum||""});
   const dc = STATUS_DATUM[status];
   return(
     <div style={{background:C.blauw+"08",borderRadius:8,padding:12,marginBottom:6,border:`1.5px solid ${C.blauw}`}}>
@@ -8279,12 +8346,7 @@ function KamerBewerken({kamer,onSave,onCancel,saving}) {
       </div>
       <input className="fi" value={opmerking} onChange={e=>setOpmerking(e.target.value)} placeholder={tx("Opmerking (optioneel)")} style={{fontSize:12,marginBottom:8}}/>
       <select className="fs" value={status} onChange={e=>setStatus(e.target.value)} style={{fontSize:12,marginBottom:8}}>{STATUSSEN.map(s=><option key={s} value={s}>{tx(s)}</option>)}</select>
-      {dc&&(
-        <div style={{marginBottom:8}}>
-          <label style={{fontSize:10,fontWeight:600,color:dc.kleur,display:"block",marginBottom:3,textTransform:"uppercase",letterSpacing:".5px"}}>{tx(dc.icon)} {tx(dc.label)}</label>
-          <WeekDatePicker className="fi" value={datums[dc.veld]||""} onChange={v=>setDatums(p=>({...p,[dc.veld]:v}))} style={{fontSize:12}}/>
-        </div>
-      )}
+      {dc&&<StatusDatumVelden dc={dc} waarden={datums} onChange={(key,v)=>setDatums(p=>({...p,[key]:v}))}/>}
       <div style={{display:"flex",gap:8}}>
         <button className="btn-b" style={{flex:1,padding:"7px",fontSize:12}} onClick={()=>onSave(sanitizeKamerDatums({naam,bedrijf,status,opmerking,...datums}))} disabled={saving}>{saving?"⏳":tx("✓ Opslaan")}</button>
         <button className="btn-out" style={{padding:"7px 12px",fontSize:12}} onClick={onCancel}>{tx("Annuleren")}</button>
