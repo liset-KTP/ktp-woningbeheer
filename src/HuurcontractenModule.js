@@ -129,7 +129,7 @@ function startInvoer(huis, c, vorige, vorigHuis) {
 
 function ContractDetail({ c, huis, vorige, vorigHuis, gebruiker, collegas = [], onOpslaan, onLog, showToast, bezig, invoer, setInvoer }) {
   const [f, setF] = useState(() => ({
-    werkgever: c.werkgever || "", huurprijs: c.huurprijs ?? "", borg: c.borg ?? "", taal: c.taal || "",
+    werkgever: c.werkgever || "", huur_inhouding: c.huur_inhouding || "", huurprijs: c.huurprijs ?? "", borg: c.borg ?? "", taal: c.taal || "",
     begindatum: c.begindatum || "", eerste_aankomst: c.eerste_aankomst || "", einddatum: c.einddatum || "",
     einddatum_handmatig: !!c.einddatum_handmatig, uit_dienst_datum: c.uit_dienst_datum || "", opmerking: c.opmerking || "",
   }));
@@ -158,6 +158,7 @@ function ContractDetail({ c, huis, vorige, vorigHuis, gebruiker, collegas = [], 
   const gewijzigd = Object.keys(f).some(k => String(f[k] ?? "") !== String((k==="einddatum_handmatig" ? !!c[k] : c[k]) ?? ""));
   const naarDb = () => ({
     werkgever: f.werkgever || null,
+    huur_inhouding: f.huur_inhouding || null,
     huurprijs: f.huurprijs === "" ? null : Number(String(f.huurprijs).replace(",", ".")),
     borg: f.borg === "" ? null : Number(String(f.borg).replace(",", ".")),
     taal: f.taal || null, begindatum: f.begindatum || null, eerste_aankomst: f.eerste_aankomst || null,
@@ -251,6 +252,16 @@ function ContractDetail({ c, huis, vorige, vorigHuis, gebruiker, collegas = [], 
             ))}
           </div>
           <div style={{fontSize:10,color:C.muted,marginTop:3}}>{f.werkgever==="KTP" ? "Tekenen via Kentro" : f.werkgever==="FP" ? "Printen en laten tekenen" : ""}</div>
+        </div>
+        <div>
+          <span style={lbl}>Huur ingehouden via</span>
+          <div style={{display:"flex",gap:6}}>
+            {[["salaris","💼 Salaris"],["marge","📈 Marge"]].map(([w,l]) => (
+              <button key={w} type="button" onClick={()=>zet("huur_inhouding", f.huur_inhouding===w ? "" : w)}
+                style={{...btn(f.huur_inhouding===w ? C.blauw : "white", f.huur_inhouding===w ? "white" : C.text), border:`1px solid ${f.huur_inhouding===w ? C.blauw : (f.huur_inhouding ? C.border : C.oranje)}`, flex:1}}>{l}</button>
+            ))}
+          </div>
+          <div style={{fontSize:10,color:f.huur_inhouding ? C.muted : C.oranje,marginTop:3}}>{f.huur_inhouding==="salaris" ? "Ingehouden op het loon" : f.huur_inhouding==="marge" ? "Via marge/tarief opdrachtgever" : "Nog niet vastgelegd"}</div>
         </div>
         <div>
           <span style={lbl}>Huurprijs per week (€)</span>
