@@ -207,19 +207,22 @@ const STATUS_MAP = {
 };
 const STATUSSEN = Object.keys(STATUS_MAP);
 
-// Hoe wordt de huur van een woning verrekend? Op woningniveau (kolom woningen.huur_inhouding).
+// Hoe wordt de huur van een bewoner verrekend? Per persoon, op de actieve huurovereenkomst
+// (kolom huurovereenkomsten.huur_inhouding; gaat mee bij verhuizing via huurovereenkomsten_sync).
 // salaris = ingehouden op het loon van de medewerker; marge = verwerkt in de marge/het tarief
 // richting opdrachtgever (niet op de loonstrook). Leeg = nog niet vastgelegd.
 const HUUR_INHOUDING = {
   salaris: { label: "Via salaris", icon: "💼", kleur: "#1d4ed8", bg: "#dbeafe" },
   marge:   { label: "Via marge",   icon: "📈", kleur: "#7c3aed", bg: "#ede9fe" },
 };
+// Zelfde normalisatie als de gegenereerde kolom huurovereenkomsten.naam_sleutel.
+function normaliseerNaamSleutel(naam) { return String(naam||"").trim().replace(/\s+/g," ").toLowerCase(); }
 function HuurInhoudingBadge({ waarde, leegTonen = false }) {
   const h = HUUR_INHOUDING[waarde];
   if (!h) return leegTonen
-    ? <span style={{padding:"2px 8px",borderRadius:4,background:"#fef3c7",color:"#b45309",fontSize:10,fontWeight:600}}>{tx("⚠️ Huur: niet vastgelegd")}</span>
+    ? <span title={tx("Huur: niet vastgelegd")} style={{padding:"2px 6px",borderRadius:4,background:"#fef3c7",color:"#b45309",fontSize:10,fontWeight:600,whiteSpace:"nowrap",flexShrink:0}}>{tx("💶 ?")}</span>
     : null;
-  return <span style={{padding:"2px 8px",borderRadius:4,background:h.bg,color:h.kleur,fontSize:10,fontWeight:600,whiteSpace:"nowrap"}}>{tx(h.icon)} {tx(h.label)}</span>;
+  return <span title={tx(h.label)} style={{padding:"2px 6px",borderRadius:4,background:h.bg,color:h.kleur,fontSize:10,fontWeight:600,whiteSpace:"nowrap",flexShrink:0}}>{tx(h.icon)}</span>;
 }
 
 // Kamers met deze status tellen mee als "bezet" (bewoner is er nog steeds, alleen tijdelijk anders)
@@ -1721,7 +1724,6 @@ function App() {
     { key: "postcode",           label: "Postcode" },
     { key: "stad",                label: "Stad" },
     { key: "standaard_sleutels", label: "Standaard sleutels" },
-    { key: "huur_inhouding",     label: "Huur ingehouden via" },
   ];
 
   function woningVeldWijzigingen(oud, nieuw) {
@@ -2070,7 +2072,7 @@ function App() {
         {rol==="backoffice"&&tab==="dashboard"&&<DashboardView houses={houses} meldingen={meldingen} taken={taken} gebruikers={gebruikers} activiteiten={activiteiten}/>}
         {tab==="taken"&&<TakenMeldingenView taken={taken} meldingen={meldingen} houses={houses} gebruiker={gebruiker} onAddTaak={addTaak} onUpdateTaak={updateTaak} onAddMelding={addMelding} onUpdateMelding={updateMeldingStatus} onUpdateWoning={updateWoning} showToast={showToast} taal={taal}/>}
         {(rol==="collega"||rol==="financieel")&&tab==="mijn_overzicht"&&<MijnOverzichtView meldingen={meldingen} taken={taken} houses={houses} gebruiker={gebruiker} onUpdateMelding={updateMeldingStatus} showToast={showToast} taal={taal}/>}
-        {tab==="woningen"&&<WoningenDetail houses={houses} onUpdateWoning={rol==="backoffice"||rol==="huismeester"?updateWoning:null}/>}
+        {tab==="woningen"&&<WoningenDetail houses={houses} onUpdateWoning={rol==="backoffice"||rol==="huismeester"?updateWoning:null} magHuurWijzigen={rol==="backoffice"} gebruikerNaam={gebruiker?.naam} showToast={showToast}/>}
         {tab==="codes"&&<CodesModule gebruiker={gebruiker} sessieToken={sessieToken} houses={houses} magWijzigen={rol==="backoffice"||rol==="huismeester"} showToast={showToast}/>}
         {tab==="autos"&&<AutoModule gebruiker={gebruiker} showToast={showToast}/>}
         {tab==="fietsen"&&<FietsModule gebruiker={gebruiker} showToast={showToast} houses={houses} onMeldingIndienen={addMelding}/>}
@@ -7614,7 +7616,26 @@ function BackofficeInbox({meldingen,houses,onUpdate,naam,showToast}) {
   );
 }
 
-function WoningenDetail({houses, onUpdateWoning}) {
+function WoningenDetail({houses, onUpdateWoning, magHuurWijzigen=false, gebruikerNaam="", showToast=()=>{}}) {
+  // Actieve huurovereenkomsten per bewoner (naam_sleutel) — bron voor "huur via salaris/marge".
+  const [huurPerNaam,setHuurPerNaam]=useState({});
+  const laadHuur=useCallback(async()=>{
+    const { data, error } = await supabase.from("huurovereenkomsten").select("id, naam_sleutel, huur_inhouding").eq("actief", true);
+    if (!error) setHuurPerNaam(Object.fromEntries((data||[]).map(r=>[r.naam_sleutel, r])));
+  },[]);
+  useEffect(()=>{ laadHuur(); },[laadHuur]);
+  const huurVan = naam => huurPerNaam[normaliseerNaamSleutel(naam)];
+  async function zetHuur(naam, waarde) {
+    const ho = huurVan(naam);
+    if (!ho) { showToast(tx("Geen actieve huurovereenkomst — open eerst Huurcontracten"),"err"); return; }
+    const nieuw = ho.huur_inhouding===waarde ? null : waarde;
+    const { error } = await supabase.from("huurovereenkomsten").update({ huur_inhouding: nieuw, bijgewerkt_door: gebruikerNaam||null }).eq("id", ho.id);
+    if (error) { showToast(tx("Fout bij opslaan"),"err"); return; }
+    await supabase.from("activiteiten").insert([{ type:"huur_inhouding", gedaan_door:gebruikerNaam,
+      omschrijving:`💶 Huur ${naam}: "${HUUR_INHOUDING[ho.huur_inhouding]?.label||"—"}" → "${HUUR_INHOUDING[nieuw]?.label||"—"}"`,
+      extra:{ huurovereenkomst_id: ho.id, van: ho.huur_inhouding, naar: nieuw } }]);
+    showToast(tx("✓ Opgeslagen")); await laadHuur();
+  }
   const [filterStad,setFilterStad]=useState("Alle");
   const [filterStatus,setFilterStatus]=useState("Alle");
   const [zoek,setZoek]=useState("");
@@ -7681,7 +7702,7 @@ function WoningenDetail({houses, onUpdateWoning}) {
           return(
             <div key={h.id} className="card" style={{borderTop:`3px solid ${hasIssue?"#ef4444":hasVrij?C.blauw:C.groen}`,padding:"18px 18px 14px"}}>
               <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",marginBottom:12}}>
-                <div><div style={{fontWeight:800,fontSize:15,color:C.text}}>{tx(h.adres)}</div><div style={{fontSize:12,color:C.muted,marginTop:2}}>{tx(h.stad)} · {tx(h.postcode)}</div><div style={{marginTop:4}}><HuurInhoudingBadge waarde={h.huur_inhouding}/></div></div>
+                <div><div style={{fontWeight:800,fontSize:15,color:C.text}}>{tx(h.adres)}</div><div style={{fontSize:12,color:C.muted,marginTop:2}}>{tx(h.stad)} · {tx(h.postcode)}</div></div>
                 <div style={{textAlign:"right",flexShrink:0,marginLeft:10}}><div style={{fontSize:22,fontWeight:800,color:C.blauw,lineHeight:1}}>{tx(bezette)}<span style={{fontSize:13,color:C.muted}}>/{tx(h.kamers.length)}</span></div><div style={{fontSize:10,color:C.muted,marginTop:2}}>{tx("bezet")}</div></div>
               </div>
               <div style={{display:"flex",gap:4,flexWrap:"wrap",marginBottom:12}}>
@@ -7722,6 +7743,21 @@ function WoningenDetail({houses, onUpdateWoning}) {
                           {STATUS_DATUM[bewerkWaarden.status]&&(
                             <StatusDatumVelden compact dc={STATUS_DATUM[bewerkWaarden.status]} waarden={bewerkWaarden} onChange={(key,v)=>setBewerkWaarden(p=>({...p,[key]:v}))}/>
                           )}
+                          {magHuurWijzigen&&k.naam&&(()=>{const ho=huurVan(k.naam);return(
+                            <div style={{marginBottom:8}}>
+                              <label style={{fontSize:10,fontWeight:600,color:C.muted,display:"block",marginBottom:3,textTransform:"uppercase",letterSpacing:".5px"}}>{tx("Huur ingehouden via")}</label>
+                              {ho ? (
+                                <div style={{display:"flex",gap:6}}>
+                                  {Object.entries(HUUR_INHOUDING).map(([key,hi])=>{const actief=ho.huur_inhouding===key;return(
+                                    <button key={key} type="button" onClick={()=>zetHuur(k.naam,key)} title={actief?tx("Klik nogmaals om leeg te maken"):""}
+                                      style={{flex:1,padding:"6px 8px",borderRadius:6,fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:"inherit",
+                                        background:actief?hi.bg:"white",color:actief?hi.kleur:C.muted,border:`1.5px solid ${actief?hi.kleur:C.border}`}}>
+                                      {tx(hi.icon)} {tx(hi.label)}{actief?" ✓":""}
+                                    </button>);})}
+                                </div>
+                              ) : <div style={{fontSize:11,color:"#b45309"}}>{tx("Geen actieve huurovereenkomst — open eerst Huurcontracten")}</div>}
+                              <div style={{fontSize:10,color:C.muted,marginTop:3}}>{tx("Per persoon, wordt direct opgeslagen en gaat mee bij verhuizing.")}</div>
+                            </div>);})()}
                           <div style={{display:"flex",gap:6}}>
                             <button className="btn-b" style={{flex:1,padding:"7px",fontSize:12}} onClick={()=>slaBewerk(h)} disabled={saving}>
                               {saving?"⏳":tx("✓ Opslaan")}
@@ -7739,6 +7775,7 @@ function WoningenDetail({houses, onUpdateWoning}) {
                             <span style={{fontSize:11,fontWeight:700,color:C.muted,minWidth:28,fontFamily:"monospace"}}>K{tx(k.k)}</span>
                             <span style={{flex:1,fontSize:13,color:k.naam?C.text:"#aab4c4",fontStyle:k.naam?"normal":"italic",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{k.naam||tx("leeg")}</span>
                             {k.bedrijf&&<span style={{fontSize:11,color:C.muted,whiteSpace:"nowrap",flexShrink:1,overflow:"hidden",textOverflow:"ellipsis",maxWidth:"35%"}}>{tx(k.bedrijf)}</span>}
+                            {k.naam&&huurVan(k.naam)&&<HuurInhoudingBadge waarde={huurVan(k.naam).huur_inhouding} leegTonen/>}
                             <span style={{padding:"2px 8px",borderRadius:4,background:c.bg,color:c.text,fontSize:10,fontWeight:600,whiteSpace:"nowrap",flexShrink:0}}>{tx(k.status)}</span>
                             {onUpdateWoning&&(
                               <button onClick={()=>startBewerk(h,k)}
@@ -8255,7 +8292,7 @@ function WoningBeheer({houses,onAdd,onUpdate,onArchiveer,showToast}) {
                 <button key={h.id} onClick={()=>setGeselecteerd(h.id)}
                   style={{background:geselecteerd===h.id?C.blauw+"12":"white",border:`1.5px solid ${geselecteerd===h.id?C.blauw:C.border}`,borderRadius:10,padding:"10px 14px",color:C.text,textAlign:"left",transition:"all .15s",cursor:"pointer"}}>
                   <div style={{fontWeight:700,fontSize:13}}>{tx(h.adres)}</div>
-                  <div style={{fontSize:11,color:C.muted,marginTop:2,display:"flex",gap:6,alignItems:"center",flexWrap:"wrap"}}>{tx(h.kamers.length)} {tx("kamers")} <HuurInhoudingBadge waarde={h.huur_inhouding} leegTonen/></div>
+                  <div style={{fontSize:11,color:C.muted,marginTop:2}}>{tx(h.kamers.length)} {tx("kamers")}</div>
                 </button>
               ))}
             </div>
@@ -8266,26 +8303,8 @@ function WoningBeheer({houses,onAdd,onUpdate,onArchiveer,showToast}) {
         {!huis?<div className="card" style={{textAlign:"center",padding:"60px 20px"}}><div style={{fontSize:40,marginBottom:10}}>👈</div><div style={{color:C.muted}}>{tx("Selecteer een woning")}</div></div>:(
           <div>
             <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",marginBottom:20}}>
-              <div><h3 style={{fontSize:18,fontWeight:800,color:C.blauw}}>{tx(huis.adres)}</h3><div style={{fontSize:13,color:C.muted,marginTop:2}}>{tx(huis.stad)} · {tx(huis.postcode)} · {tx(huis.kamers.length)} {tx("kamers")}</div><div style={{marginTop:6}}><HuurInhoudingBadge waarde={huis.huur_inhouding} leegTonen/></div></div>
+              <div><h3 style={{fontSize:18,fontWeight:800,color:C.blauw}}>{tx(huis.adres)}</h3><div style={{fontSize:13,color:C.muted,marginTop:2}}>{tx(huis.stad)} · {tx(huis.postcode)} · {tx(huis.kamers.length)} {tx("kamers")}</div></div>
               <button className="btn-r" onClick={()=>woningArchiveren(huis.id)}>{tx("🗃 Archiveren")}</button>
-            </div>
-            <div className="card" style={{marginBottom:16,borderTop:`3px solid ${HUUR_INHOUDING[huis.huur_inhouding]?.kleur||"#f59e0b"}`}}>
-              <div style={{fontWeight:700,fontSize:13,marginBottom:6,color:C.blauw}}>{tx("Huur ingehouden via")}</div>
-              <div style={{fontSize:12,color:C.muted,marginBottom:10}}>{tx("Geldt voor alle bewoners van deze woning.")}</div>
-              <div style={{display:"flex",gap:8,flexWrap:"wrap"}}>
-                {Object.entries(HUUR_INHOUDING).map(([key,h])=>{
-                  const actief=huis.huur_inhouding===key;
-                  return(
-                    <button key={key} disabled={saving||actief}
-                      onClick={async()=>{setSaving(true);await onUpdate(huis.id,{huur_inhouding:key},huis);setSaving(false);}}
-                      style={{flex:1,minWidth:140,padding:"10px 12px",borderRadius:8,fontSize:13,fontWeight:700,cursor:actief?"default":"pointer",fontFamily:"inherit",
-                        background:actief?h.bg:"white",color:actief?h.kleur:C.muted,border:`1.5px solid ${actief?h.kleur:C.border}`}}>
-                      {tx(h.icon)} {tx(h.label)}{actief?" ✓":""}
-                    </button>
-                  );
-                })}
-              </div>
-              {!huis.huur_inhouding&&<div style={{fontSize:12,color:"#b45309",marginTop:8}}>{tx("⚠️ Nog niet vastgelegd — kies salaris of marge.")}</div>}
             </div>
             <div className="card" style={{marginBottom:16}}>
               <div style={{fontWeight:700,fontSize:13,marginBottom:14,color:C.blauw}}>{tx("Kamers")}</div>

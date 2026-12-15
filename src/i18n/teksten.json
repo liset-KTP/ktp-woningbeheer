@@ -10338,5 +10338,30 @@
   "en": "⚠️ Not set yet — choose salary or margin.",
   "ro": "⚠️ Încă nestabilit — alege salariu sau marjă.",
   "pl": "⚠️ Jeszcze nieustalone — wybierz wynagrodzenie lub marżę."
+ },
+ "Huur: niet vastgelegd": {
+  "en": "Rent: not set",
+  "ro": "Chirie: nestabilită",
+  "pl": "Czynsz: nieustalony"
+ },
+ "💶 ?": {
+  "en": "💶 ?",
+  "ro": "💶 ?",
+  "pl": "💶 ?"
+ },
+ "Geen actieve huurovereenkomst — open eerst Huurcontracten": {
+  "en": "No active rental agreement — open Rental contracts first",
+  "ro": "Niciun contract de închiriere activ — deschide mai întâi Contracte de închiriere",
+  "pl": "Brak aktywnej umowy najmu — najpierw otwórz Umowy najmu"
+ },
+ "Per persoon, wordt direct opgeslagen en gaat mee bij verhuizing.": {
+  "en": "Per person, saved immediately and carried over when moving.",
+  "ro": "Per persoană, se salvează imediat și se păstrează la mutare.",
+  "pl": "Na osobę, zapisywane od razu i przenoszone przy przeprowadzce."
+ },
+ "Klik nogmaals om leeg te maken": {
+  "en": "Click again to clear",
+  "ro": "Click din nou pentru a goli",
+  "pl": "Kliknij ponownie, aby wyczyścić"
  }
 }
