@@ -10403,5 +10403,20 @@
   "en": "Click again to clear",
   "ro": "Click din nou pentru a goli",
   "pl": "Kliknij ponownie, aby wyczyścić"
+ },
+ "🙋 Actie: {0}": {
+  "en": "🙋 Action: {0}",
+  "ro": "🙋 Acțiune: {0}",
+  "pl": "🙋 Działanie: {0}"
+ },
+ "melder": {
+  "en": "reporter",
+  "ro": "raportor",
+  "pl": "zgłaszający"
+ },
+ "De melder bevestigt het vertrek via de taak \"Vertrek bevestigen\". De huismeester krijgt pas daarna een controletaak.": {
+  "en": "The reporter confirms the departure via the task \"Confirm departure\". Only then does the house manager get a check task.",
+  "ro": "Raportorul confirmă plecarea prin sarcina „Confirmă plecarea”. Abia după aceea administratorul de casă primește o sarcină de control.",
+  "pl": "Zgłaszający potwierdza wyjazd w zadaniu „Potwierdź wyjazd”. Dopiero potem gospodarz domu otrzymuje zadanie kontrolne."
  }
 }

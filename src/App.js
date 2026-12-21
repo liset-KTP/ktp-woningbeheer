@@ -5186,7 +5186,15 @@ function MeldingKaartCombined({ melding: m, houses, gebruiker, isBackoffice, isH
             <div style={{display:"flex",alignItems:"center",gap:8,flexWrap:"wrap"}}>
               <span style={{fontWeight:700,fontSize:14,color:C.text}}>{tx(m.medewerker)}</span>
               <span style={{padding:"2px 8px",borderRadius:10,background:kleur+"18",color:kleur,fontSize:11,fontWeight:700}}>{tx(m.type)?.toUpperCase()}</span>
-              {isBackoffice ? (
+              {m.type==="vertrek_aankondiging" ? (
+                // 21-12-2026 (Andrei Pirvan, melding #630): hier stond "🏠 Huismeester", waardoor de
+                // melder dacht dat de huismeester aan zet was. De actie ("Vertrek bevestigen" →
+                // "🧳 Is vertrokken") ligt bij de melder zelf; de huismeester krijgt pas daarna een taak.
+                <span title={tx("De melder bevestigt het vertrek via de taak \"Vertrek bevestigen\". De huismeester krijgt pas daarna een controletaak.")}
+                  style={{padding:"2px 8px",borderRadius:10,background:"#fff7ed",color:"#c2410c",fontSize:11,fontWeight:700}}>
+                  {txv("🙋 Actie: {0}", m.ingediend_door||tx("melder"))}
+                </span>
+              ) : isBackoffice ? (
                 <select value={m.voor_rol||"backoffice"}
                   onChange={async e => { await supabase.from("meldingen").update({voor_rol:e.target.value}).eq("id",m.id); }}
                   onClick={e=>e.stopPropagation()}
