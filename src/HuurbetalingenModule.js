@@ -75,10 +75,9 @@ function berekenVerschuldigdeWeken(schuld) {
   let weken = 0;
   let restDagen = 0;
   const nieuweRegel = valtOnderNieuweRegel(schuld);
-  // Geplande periode (start ligt nog in de toekomst, bijv. vakantie): meteen het hele bedrag
-  // t/m einddatum tonen, zodat recruiters vooraf zien wat er betaald moet worden.
-  const geplandePeriode = schuld.startdatum && datumZonderTijd(schuld.startdatum) > datumZonderTijd(new Date());
-  const eindIsGrens = schuld.einddatum && (!schuld.actief || geplandePeriode || datumZonderTijd(schuld.einddatum) <= datumZonderTijd(new Date()));
+  // Einddatum bekend: meteen het hele bedrag t/m einddatum tonen, ook als de periode nog moet
+  // beginnen of al loopt (bijv. vakantie). Zonder einddatum telt elke maandag een week bij.
+  const eindIsGrens = !!schuld.einddatum;
   if (nieuweRegel && eindIsGrens) {
     // Nieuwe regel (vertrek vanaf 10-11-2026): laatste, onvolledige week per dag
     // (t/m vertrekdag), volledige weken per weekbedrag.
