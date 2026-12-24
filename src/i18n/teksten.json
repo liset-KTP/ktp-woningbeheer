@@ -10403,5 +10403,20 @@
   "en": "Click again to clear",
   "ro": "Click din nou pentru a goli",
   "pl": "Kliknij ponownie, aby wyczyścić"
+ },
+ "Werkgever": {
+  "en": "Employer",
+  "ro": "Angajator",
+  "pl": "Pracodawca"
+ },
+ "Werkgever: niet vastgelegd": {
+  "en": "Employer: not set",
+  "ro": "Angajator: nestabilit",
+  "pl": "Pracodawca: nieustalony"
+ },
+ "De huurovereenkomst is al verstuurd of getekend met deze werkgever. Toch wijzigen? Controleer dan of er een nieuw contract nodig is.": {
+  "en": "The rental agreement has already been sent or signed with this employer. Change it anyway? Then check whether a new contract is needed.",
+  "ro": "Contractul de închiriere a fost deja trimis sau semnat cu acest angajator. Modifici totuși? Verifică apoi dacă este nevoie de un contract nou.",
+  "pl": "Umowa najmu została już wysłana lub podpisana z tym pracodawcą. Mimo to zmienić? Sprawdź wtedy, czy potrzebna jest nowa umowa."
  }
 }

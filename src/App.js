@@ -225,6 +225,16 @@ function HuurInhoudingBadge({ waarde, leegTonen = false }) {
   return <span title={tx(h.label)} style={{padding:"2px 6px",borderRadius:4,background:h.bg,color:h.kleur,fontSize:10,fontWeight:600,whiteSpace:"nowrap",flexShrink:0}}>{tx(h.icon)}</span>;
 }
 
+// Bij wie is de bewoner in dienst? Zelfde veld als in Huurcontracten (huurovereenkomsten.werkgever).
+const WERKGEVERS = {
+  KTP: { label: "KTP Backoffice", kleur: "#1e3a6e", bg: "#1e3a6e18" },
+  FP:  { label: "Flexpedia",      kleur: "#0f766e", bg: "#ccfbf1" },
+};
+function WerkgeverBadge({ waarde }) {
+  const w = WERKGEVERS[waarde];
+  return <span title={w ? w.label : tx("Werkgever: niet vastgelegd")} style={{padding:"2px 6px",borderRadius:4,background:w?w.bg:"#fef3c7",color:w?w.kleur:"#b45309",fontSize:10,fontWeight:700,whiteSpace:"nowrap",flexShrink:0}}>{w ? waarde : "🏢 ?"}</span>;
+}
+
 // Woning gaat eruit (kolommen woningen.afstoten_per + geen_nieuwe_aankomsten, 15-12-2026).
 // Rood balkje zodra een van beide is gezet; geen_nieuwe_aankomsten blokkeert nieuwe
 // reserveringen, aankomsten en verhuizingen naar de woning (zie addMelding).
@@ -7653,7 +7663,7 @@ function WoningenDetail({houses, onUpdateWoning, magHuurWijzigen=false, gebruike
   // Actieve huurovereenkomsten per bewoner (naam_sleutel) — bron voor "huur via salaris/marge".
   const [huurPerNaam,setHuurPerNaam]=useState({});
   const laadHuur=useCallback(async()=>{
-    const { data, error } = await supabase.from("huurovereenkomsten").select("id, naam_sleutel, huur_inhouding").eq("actief", true);
+    const { data, error } = await supabase.from("huurovereenkomsten").select("id, naam_sleutel, huur_inhouding, werkgever, status").eq("actief", true);
     if (!error) setHuurPerNaam(Object.fromEntries((data||[]).map(r=>[r.naam_sleutel, r])));
   },[]);
   useEffect(()=>{ laadHuur(); },[laadHuur]);
@@ -7667,6 +7677,19 @@ function WoningenDetail({houses, onUpdateWoning, magHuurWijzigen=false, gebruike
     await supabase.from("activiteiten").insert([{ type:"huur_inhouding", gedaan_door:gebruikerNaam,
       omschrijving:`💶 Huur ${naam}: "${HUUR_INHOUDING[ho.huur_inhouding]?.label||"—"}" → "${HUUR_INHOUDING[nieuw]?.label||"—"}"`,
       extra:{ huurovereenkomst_id: ho.id, van: ho.huur_inhouding, naar: nieuw } }]);
+    showToast(tx("✓ Opgeslagen")); await laadHuur();
+  }
+  async function zetWerkgever(naam, waarde) {
+    const ho = huurVan(naam);
+    if (!ho) { showToast(tx("Geen actieve huurovereenkomst — open eerst Huurcontracten"),"err"); return; }
+    const nieuw = ho.werkgever===waarde ? null : waarde;
+    // De werkgever staat in het contract zelf: na versturen/tekenen niet ongemerkt wijzigen.
+    if (ho.werkgever && ho.status!=="te_maken" && !window.confirm(tx("De huurovereenkomst is al verstuurd of getekend met deze werkgever. Toch wijzigen? Controleer dan of er een nieuw contract nodig is."))) return;
+    const { error } = await supabase.from("huurovereenkomsten").update({ werkgever: nieuw, bijgewerkt_door: gebruikerNaam||null }).eq("id", ho.id);
+    if (error) { showToast(tx("Fout bij opslaan"),"err"); return; }
+    await supabase.from("activiteiten").insert([{ type:"werkgever", gedaan_door:gebruikerNaam,
+      omschrijving:`🏢 Werkgever ${naam}: "${ho.werkgever||"—"}" → "${nieuw||"—"}"`,
+      extra:{ huurovereenkomst_id: ho.id, van: ho.werkgever, naar: nieuw } }]);
     showToast(tx("✓ Opgeslagen")); await laadHuur();
   }
   const [filterStad,setFilterStad]=useState("Alle");
@@ -7776,6 +7799,19 @@ function WoningenDetail({houses, onUpdateWoning, magHuurWijzigen=false, gebruike
                           {STATUS_DATUM[bewerkWaarden.status]&&(
                             <StatusDatumVelden compact dc={STATUS_DATUM[bewerkWaarden.status]} waarden={bewerkWaarden} onChange={(key,v)=>setBewerkWaarden(p=>({...p,[key]:v}))}/>
                           )}
+                          {magHuurWijzigen&&k.naam&&huurVan(k.naam)&&(
+                            <div style={{marginBottom:8}}>
+                              <label style={{fontSize:10,fontWeight:600,color:C.muted,display:"block",marginBottom:3,textTransform:"uppercase",letterSpacing:".5px"}}>{tx("Werkgever")}</label>
+                              <div style={{display:"flex",gap:6}}>
+                                {Object.entries(WERKGEVERS).map(([key,w])=>{const actief=huurVan(k.naam).werkgever===key;return(
+                                  <button key={key} type="button" onClick={()=>zetWerkgever(k.naam,key)} title={actief?tx("Klik nogmaals om leeg te maken"):w.label}
+                                    style={{flex:1,padding:"6px 8px",borderRadius:6,fontSize:12,fontWeight:700,cursor:"pointer",fontFamily:"inherit",
+                                      background:actief?w.bg:"white",color:actief?w.kleur:C.muted,border:`1.5px solid ${actief?w.kleur:C.border}`}}>
+                                    {key}{actief?" ✓":""}
+                                  </button>);})}
+                              </div>
+                            </div>
+                          )}
                           {magHuurWijzigen&&k.naam&&(()=>{const ho=huurVan(k.naam);return(
                             <div style={{marginBottom:8}}>
                               <label style={{fontSize:10,fontWeight:600,color:C.muted,display:"block",marginBottom:3,textTransform:"uppercase",letterSpacing:".5px"}}>{tx("Huur ingehouden via")}</label>
@@ -7806,8 +7842,9 @@ function WoningenDetail({houses, onUpdateWoning, magHuurWijzigen=false, gebruike
                             onMouseLeave={e=>e.currentTarget.style.background=rijBg}>
                             <div style={{width:6,height:6,borderRadius:2,background:c.dot,flexShrink:0}}/>
                             <span style={{fontSize:11,fontWeight:700,color:C.muted,minWidth:28,fontFamily:"monospace"}}>K{tx(k.k)}</span>
-                            <span style={{flex:1,fontSize:13,color:k.naam?C.text:"#aab4c4",fontStyle:k.naam?"normal":"italic",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{k.naam||tx("leeg")}</span>
+                            <span title={k.naam||""} style={{flex:1,minWidth:k.naam?95:0,fontSize:13,color:k.naam?C.text:"#aab4c4",fontStyle:k.naam?"normal":"italic",overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap"}}>{k.naam||tx("leeg")}</span>
                             {k.bedrijf&&<span style={{fontSize:11,color:C.muted,whiteSpace:"nowrap",flexShrink:1,overflow:"hidden",textOverflow:"ellipsis",maxWidth:"35%"}}>{tx(k.bedrijf)}</span>}
+                            {k.naam&&huurVan(k.naam)&&<WerkgeverBadge waarde={huurVan(k.naam).werkgever}/>}
                             {k.naam&&huurVan(k.naam)&&<HuurInhoudingBadge waarde={huurVan(k.naam).huur_inhouding} leegTonen/>}
                             <span style={{padding:"2px 8px",borderRadius:4,background:c.bg,color:c.text,fontSize:10,fontWeight:600,whiteSpace:"nowrap",flexShrink:0}}>{tx(k.status)}</span>
                             {onUpdateWoning&&(
