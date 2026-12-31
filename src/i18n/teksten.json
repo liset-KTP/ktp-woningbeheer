@@ -10404,19 +10404,19 @@
   "ro": "Click din nou pentru a goli",
   "pl": "Kliknij ponownie, aby wyczyścić"
  },
- "Werkgever": {
-  "en": "Employer",
-  "ro": "Angajator",
-  "pl": "Pracodawca"
+ "🙋 Actie: {0}": {
+  "en": "🙋 Action: {0}",
+  "ro": "🙋 Acțiune: {0}",
+  "pl": "🙋 Działanie: {0}"
  },
- "Werkgever: niet vastgelegd": {
-  "en": "Employer: not set",
-  "ro": "Angajator: nestabilit",
-  "pl": "Pracodawca: nieustalony"
+ "melder": {
+  "en": "reporter",
+  "ro": "raportor",
+  "pl": "zgłaszający"
  },
- "De huurovereenkomst is al verstuurd of getekend met deze werkgever. Toch wijzigen? Controleer dan of er een nieuw contract nodig is.": {
-  "en": "The rental agreement has already been sent or signed with this employer. Change it anyway? Then check whether a new contract is needed.",
-  "ro": "Contractul de închiriere a fost deja trimis sau semnat cu acest angajator. Modifici totuși? Verifică apoi dacă este nevoie de un contract nou.",
-  "pl": "Umowa najmu została już wysłana lub podpisana z tym pracodawcą. Mimo to zmienić? Sprawdź wtedy, czy potrzebna jest nowa umowa."
+ "De melder bevestigt het vertrek via de taak \"Vertrek bevestigen\". De huismeester krijgt pas daarna een controletaak.": {
+  "en": "The reporter confirms the departure via the task \"Confirm departure\". Only then does the house manager get a check task.",
+  "ro": "Raportorul confirmă plecarea prin sarcina „Confirmă plecarea”. Abia după aceea administratorul de casă primește o sarcină de control.",
+  "pl": "Zgłaszający potwierdza wyjazd w zadaniu „Potwierdź wyjazd”. Dopiero potem gospodarz domu otrzymuje zadanie kontrolne."
  }
 }
